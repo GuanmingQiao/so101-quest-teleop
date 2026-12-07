@@ -1,0 +1,10 @@
+[project]
+name = "teleop-connector"
+version = "0.1.0"
+description = "Connector from VR/XR input devices to the Seeed SO-101 Isaac Sim teleop project"
+requires-python = ">=3.12"
+dependencies = ["numpy", "scipy"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

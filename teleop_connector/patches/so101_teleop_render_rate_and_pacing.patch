@@ -1,0 +1,44 @@
+diff --git a/scripts/so101_teleop.py b/scripts/so101_teleop.py
+index 97b29c9..c856e90 100644
+--- a/scripts/so101_teleop.py
++++ b/scripts/so101_teleop.py
+@@ -1806,7 +1806,13 @@ class SO101Teleop:
+                 self.recorder is not None and self.recorder.recording
+             )
+             if self.render_frames or (recording and not (ARGS.headless or ARGS.test)):
+-                render = True
++                # LOCAL PATCH (so101-quest-teleop): draw the window at about
++                # the 30 FPS capture rate instead of on every 120 Hz physics
++                # step, which ran the simulator at about a third of real time.
++                self._gui_render_counter = getattr(self, "_gui_render_counter", 0) + 1
++                render = (self._gui_render_counter % 4 == 0) or (
++                    recording and self.sim_elapsed + 1e-9 >= self.next_record_time
++                )
+             else:
+                 # Headless recording: render only when the 30 FPS capture
+                 # is due.  Path-Traced products cost ~1 s per frame on this
+@@ -1890,9 +1896,21 @@ class SO101Teleop:
+                     self.world.step(render=False)
+                 break
+ 
+-            elapsed = time.monotonic() - loop_start
+-            if not render:
+-                time.sleep(max(0.0, self.physics_dt - elapsed))
++            # LOCAL PATCH (so101-quest-teleop): pace against a running clock.
++            # Sleeping a full physics_dt after every cheap physics step wasted
++            # the time that the next (slow) drawing step then spent again, so
++            # the simulation ran well below real time.  Stalls longer than
++            # 0.25 s are not caught up, to avoid a burst of fast steps.
++            now = time.monotonic()
++            pace_t = getattr(self, "_pace_t", None)
++            if pace_t is None:
++                pace_t = loop_start
++            pace_t += self.physics_dt
++            if now < pace_t:
++                time.sleep(pace_t - now)
++            elif now - pace_t > 0.25:
++                pace_t = now
++            self._pace_t = pace_t
+ 
+         if ARGS.test_recording and self.recorder is not None:
+             if self.recorder.recording:
