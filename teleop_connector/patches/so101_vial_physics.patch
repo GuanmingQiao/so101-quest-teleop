@@ -1,0 +1,95 @@
+diff --git a/scenes/so101_vials_sorting.usda b/scenes/so101_vials_sorting.usda
+index 1a1dd21..9f89fe2 100644
+--- a/scenes/so101_vials_sorting.usda
++++ b/scenes/so101_vials_sorting.usda
+@@ -519,6 +519,7 @@ def Xform "World"
+ 
+             over "Jaw"
+             {
++                float drive:angular:physics:maxForce = 0.3
+                 float physxJoint:maxJointVelocity = 120
+             }
+         }
+@@ -605,7 +606,6 @@ def Xform "World"
+             bool physics:kinematicEnabled = 0
+             float physics:mass = 0.018
+             float physxRigidBody:angularDamping = 100
+-            float physxRigidBody:maxContactImpulse = 0.05
+             float physxRigidBody:maxDepenetrationVelocity = 0.25
+             quatd xformOp:orient = (0.9876883405951378, 0, 0, 0.15643446504023087)
+             double3 xformOp:translate = (-0.07, 0.12, 0.057)
+@@ -637,7 +637,6 @@ def Xform "World"
+             bool physics:kinematicEnabled = 0
+             float physics:mass = 0.018
+             float physxRigidBody:angularDamping = 100
+-            float physxRigidBody:maxContactImpulse = 0.05
+             float physxRigidBody:maxDepenetrationVelocity = 0.25
+             quatd xformOp:orient = (0.9612616959383189, 0, 0, -0.27563735581699916)
+             double3 xformOp:translate = (-0.15, 0.28, 0.057)
+@@ -669,7 +668,6 @@ def Xform "World"
+             bool physics:kinematicEnabled = 0
+             float physics:mass = 0.018
+             float physxRigidBody:angularDamping = 100
+-            float physxRigidBody:maxContactImpulse = 0.05
+             float physxRigidBody:maxDepenetrationVelocity = 0.25
+             quatd xformOp:orient = (0.9702957262759965, 0, 0, 0.24192189559966773)
+             double3 xformOp:translate = (-0.115, 0.195, 0.057)
+diff --git a/scripts/build_scene_so101.py b/scripts/build_scene_so101.py
+index 2cd52b0..7aedd9a 100644
+--- a/scripts/build_scene_so101.py
++++ b/scripts/build_scene_so101.py
+@@ -104,6 +104,9 @@ SO101_YAW_DEG = 0.0
+ # speed, give the gripper/jaw colliders a high-friction physics material,
+ # and damp the vials (the workshop's own vials use angular damping 100).
+ SO101_JAW_MAX_VELOCITY_DEG = 120.0
++# LOCAL PATCH (so101-quest-teleop): the shipped 10 Nm drives the jaw straight
++# through a gripped vial; 0.3 Nm (about 4 N at the fingers) stops on it.
++SO101_JAW_MAX_FORCE_NM = 0.3
+ SO101_VIAL_ANGULAR_DAMPING = 100.0
+ SO101_FINGER_STATIC_FRICTION = 2.4
+ SO101_FINGER_DYNAMIC_FRICTION = 2.0
+@@ -199,6 +202,10 @@ def _harden_vial_grasp_physics(stage: Usd.Stage) -> None:
+             raise RuntimeError(f"Vial is missing for damping: {path}")
+         body = PhysxSchema.PhysxRigidBodyAPI.Apply(prim)
+         body.CreateAngularDampingAttr(SO101_VIAL_ANGULAR_DAMPING)
++        # LOCAL PATCH (so101-quest-teleop): drop the contact-impulse cap the
++        # shared vial builder sets; with it the arm could push a vial into
++        # the rack and squeeze the fingers into it.
++        prim.RemoveProperty("physxRigidBody:maxContactImpulse")
+ 
+     jaw_joint = stage.GetPrimAtPath(SO101_JOINT_PATHS[-1])
+     if not jaw_joint.IsValid():
+@@ -206,6 +213,9 @@ def _harden_vial_grasp_physics(stage: Usd.Stage) -> None:
+     jaw_joint.GetAttribute("physxJoint:maxJointVelocity").Set(
+         SO101_JAW_MAX_VELOCITY_DEG
+     )
++    UsdPhysics.DriveAPI(jaw_joint, "angular").GetMaxForceAttr().Set(
++        SO101_JAW_MAX_FORCE_NM
++    )
+ 
+     material = UsdShade.Material.Define(
+         stage, SO101_GRIPPER_PHYSICS_MATERIAL_PATH
+diff --git a/scripts/so101_teleop.py b/scripts/so101_teleop.py
+index ddd0bee..0841b11 100644
+--- a/scripts/so101_teleop.py
++++ b/scripts/so101_teleop.py
+@@ -91,6 +91,10 @@ IK_TOOL_TCP_OFFSET_M = 0.07
+ # the fingers and fly away); opening the gripper releases it.  The corridor
+ # runs along the gripper link's local -Z, which points from the wrist
+ # toward the fingers.
++# LOCAL PATCH (so101-quest-teleop): the assist moved a held vial by writing
++# its pose, which carried it through the rack. With the jaw force limited in
++# the scene, contact alone holds the vial.
++ASSIST_ENABLED = False
+ ASSIST_CORRIDOR_OFFSETS_M = (0.03, 0.055, 0.08, 0.105)
+ ASSIST_CORRIDOR_RADIUS_M = 0.045
+ ASSIST_ATTACH_BELOW_RAW = 30.0
+@@ -1620,6 +1624,8 @@ class SO101Teleop:
+             relationship.SetTargets([])
+ 
+     def _update_grasp_assist(self) -> None:
++        if not ASSIST_ENABLED:
++            return
+         if self.attached_target is not None:
+             if (
+                 float(self.latest_leader_raw[5])

@@ -90,7 +90,8 @@ class So101Control:
         self._homing = False
         self._await_release = False
         # Anti-windup (task 5.2): the part of the hand's travel beyond the workspace box. It is subtracted from later targets, so reversing the hand moves the arm at once
-        # instead of first "unwinding" the overshoot.
+        # instead of first "unwinding" the overshoot. The floor is the exception: travel below it is kept, so
+        # a hand that pushed past the table and eases back does not lift the arm off what it is gripping.
         self._windup = np.zeros(3)
         self._aim = np.zeros(3)
         self.debug: dict = {}
@@ -198,7 +199,9 @@ class So101Control:
             urdf_now = self.sim_to_urdf(self._last[:5])
             wanted = np.array(intent.position) - self._windup
             boxed = np.clip(wanted, self.s.workspace_min, self.s.workspace_max)
-            self._windup += wanted - boxed          # travel beyond the box is forgotten
+            beyond = wanted - boxed
+            beyond[2] = max(beyond[2], 0.0)         # below the floor: remembered (see __init__)
+            self._windup += beyond                  # other travel beyond the box is forgotten
             x, y, z = boxed
             # The step limit runs from the previous aim point, which stays inside the box and moves toward
             # the hand. Running it from the achieved pose made out-of-reach targets oscillate (design D4).

@@ -134,6 +134,26 @@ def test_no_windup_after_pushing_beyond_the_workspace(real):
     assert back < top - 0.03, "arm should already be coming down"
 
 
+def test_hand_travel_below_the_floor_is_remembered(real):
+    """Pushing past the table and easing back must not lift the arm until the hand is back above it."""
+    c = make(real)
+    _, quat = c.measured_pose()
+    quat = tuple(quat)
+
+    def hand(z, ticks=150):
+        for _ in range(ticks):
+            c.step(EndEffectorIntent((0.25, 0.0, z), quat, 0.0, True))
+        return c.measured_pose()[0][2]
+
+    floor = c.s.workspace_min[2]
+    hand(0.10)
+    down = hand(floor - 0.05)                      # 5 cm past the floor
+    assert down == pytest.approx(floor, abs=0.004)
+    assert hand(floor - 0.02) == pytest.approx(down, abs=0.002)   # easing up 3 cm: stays down
+    assert hand(floor) == pytest.approx(down, abs=0.002)
+    assert hand(floor + 0.03) == pytest.approx(floor + 0.03, abs=0.004)   # above it: follows again
+
+
 def test_gripper_also_obeys_the_step_limit():
     from teleop_connector.intents import JointIntent
 

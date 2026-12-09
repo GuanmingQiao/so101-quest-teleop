@@ -187,3 +187,101 @@ Dataset `so101_vials_front_side`: episode 0 (3539 frames) has changing action an
 ## Open gaps when the change was archived (2026-12-07)
 - No further episodes were recorded after the three listed under 5.3 (one usable).
 - The left controller was not tried on hardware; left-hand selection is covered by the replay tests only.
+
+# VR immersive view (change add-vr-immersive-teleop)
+
+## 1.2 Load test (2026-12-07, RTX 4080 Laptop 12 GB, AC power)
+Teleoperated with the connector, recording from the keyboard. Medians while recording.
+
+| Run | Draw every | Headset image | Sim speed | Recorded frames/s | GPU memory | Comfort (user) |
+|---|---|---|---|---|---|---|
+| VR 1 | 2 steps | 2048x1792 | 38% | 11.7 | not read | not noted |
+| VR A (131 s) | 4 steps | 1024x896 | 78% | 23.1 | about 4.3 GB | no judder, felt fine |
+| Flat B (67 s) | 4 steps | none | 82% | 24.8 | 3.9 GB | monitor |
+
+- Run A records 7% fewer frames per second than flat-screen (limit 10%), so it meets "Usable while recording". `--xr` now defaults to its settings (`--xr-render-every 4 --xr-resolution 0.5`).
+- The margin is small and the rate varies within a run (flat: 13 to 28 frames/s). Each mode was measured once.
+- Neither mode runs the simulation at real time while recording.
+- Draw interval and image size changed together between runs 1 and A, so their separate effects are not known.
+
+## 1.3 Recorded images, VR and flat-screen (2026-12-07)
+Datasets `so101_vr_loadtest_r05` and `so101_vr_loadtest_flat`. Both record front and external at 640x480 h264, 30 fps. Frames 0 and 800 viewed side by side: the external view has the same framing, lighting and detail; the wrist (front) view shows the finger at the same place (arm poses differ, so scenes are not pixel-matched). No headset-related object in either.
+
+## Observed during the load test: grasp physics
+User, in both flat and VR: a vial sometimes passes into the rack, and the gripper sometimes cannot lift a vial.
+
+## 3.1 and 3.2 Vial physics (2026-12-08, headless, scripted grasps)
+Test: `scripts/check_vial_physics.py` (Isaac Sim's Python, no other simulator open; about 7 minutes per variant). One setting changed at a time, in memory.
+
+| Setup | Lying vial lifted and kept, of 48 | Released into a slot, of 9 | Into rack: side / top / shove (mm) |
+|---|---|---|---|
+| Unchanged | 41 (7 of 12 near the cap) | 9 | 34.7 / 33.7 / 59.6 |
+| Grasp assist off | 34 | 9 | 0.6 / 9.1 / 3.5 |
+| Jaw limit 0.3 N·m, assist on | 47 | 9 | 36.3 / 34.0 / 59.7 |
+| Assist off, jaw 0.3 N·m | 42 | 9 | 0.6 / 1.7 / 7.6 |
+| **Assist off, jaw 0.3 N·m, no vial contact cap (proposed)** | **46 (11 of 12 near the cap)** | **9** | **1.0 / 0.2 / 4.6** |
+| Joint-based assist, jaw 0.3 N·m, no cap | 48 | 7 | 1.3 / 0.6 / 2.2 |
+
+Causes:
+- Rack: the grasp assist sets a held vial's pose every step, so the rack cannot stop it.
+- Lifting: the assist attaches only when the vial's origin, near its tip, is within 45 mm of the gripper line; without it the 10 N·m jaw drives through the vial.
+- The vials' contact impulse cap (0.05) costs lifts once the two above are fixed.
+
+Limits:
+- Scripted simulation only; not yet tried by the operator.
+- The test's lifting pass mark is 80%, so the unchanged scene passes it despite the fault.
+- Jaw 0.2 N·m also works (44 of 48); 0.5 N·m does not (34). This is a simulator setting, not the real servo's torque.
+- With the fix the jaw stops near 13° on a vial instead of closing to 0°, so recorded actions and states differ from earlier episodes.
+
+The operator approved the proposed fix on 2026-12-08.
+
+## 3.3 Fix applied (2026-12-08)
+`patches/so101_vial_physics.patch` applied to the Seeed checkout and the VR scene copy updated. The check passes on a copy matching both: 46/48 lifts, 9/9 slot releases, 1.0 / 0.2 / 4.6 mm into the rack (normal and VR scene). All five patches apply to a clean copy of commit 6235773.
+
+## First hand trial in VR (2026-12-08)
+User: the arm cannot really get to the bottom, and it moves up on its own while closing the gripper. Simulation speed was about 45 to 55% of real time (78% in the 1.2 load test); cause not known.
+
+Offline replay of the connector (no simulator):
+- A still target while closing the gripper: tool point moves 0.00 mm (162 targets).
+- The tool point reaches the 1 cm floor from 10 to 44 cm out.
+- Hand travel below the floor is discarded: after dipping 5 cm under it and returning to where the arm first touched, the arm is 5 cm up. This matches both reports; not yet confirmed with recorded controller data.
+
+## 3.5 Floor fix (2026-12-08)
+Travel below the floor is now kept (`robots/so101.py`). The same replay stays at 1 cm after the dip and return; 56 tests pass. Not yet tried by the user.
+
+## First episode with both fixes (2026-12-08, VR over Wi-Fi)
+Dataset `so101_physics_fix`: 3233 frames, success (all three vials in the rack), front and external videos 640x480 at 30 fps with all frames, action and state finite and moving.
+- Recorded 22.2 frames per real second over 146 s (simulation about 74% of real time). The 1.2 flat-screen figure was 24.8; not re-measured with the new physics.
+- Not recording, the simulation ran at about 45 to 55%: physics steps take about 9 ms against 3 ms while recording. Likely cause, not yet tested: the grasp guide is updated every physics step except while recording.
+- The grasp guide line is visible in the external video's first frames (gone by frame 60).
+
+## Speed: grasp guide and side camera (2026-12-08)
+Runs with `--xr` and the VR scene but **Start XR not clicked** (no headset view drawn), `SO101_REPORT_RATES=1`, medians; recording runs are 8 scripted episodes (`--auto-record 8`).
+
+| Variant | Not recording: sim speed, step / drawing step | Recording: sim speed, step / drawing step |
+|---|---|---|
+| Before (guide on, side camera drawn) | 62%, 7.6 / 22.5 ms | 98%, 2.4 / 17.1 ms |
+| Guide off | 100%, 3.0 / 19.6 ms | 100%, 2.4 / 16.6 ms |
+| Guide off, side camera not drawn | 100%, 3.2 / 18.3 ms | 100%, 2.5 / 15.4 ms |
+
+- The guide was the cause of the slowness when not recording. It is hidden, and not updated, while recording, so it matters little there.
+- The side camera saves about 1.2 ms per drawn step. Recorded front and external frames look the same as before.
+- 100% is the cap, and these runs have no headset view, so a real VR session will be slower (74% recording in the episode above, before this change). Not yet re-measured with the headset.
+- Applied as `patches/so101_vr_speed.patch`. The guide is now off by default with `--xr` and unchanged flat-screen; `--grasp-guide`, `--no-grasp-guide` and `--draw-side-camera` override.
+- Hand session in VR over Wi-Fi after the change (15:16, no recording): median 89% of real time (one in ten samples at 71% or below), step 3.1 ms, drawing step 23.9 ms. Before: about 45 to 55%, step about 9 ms. The errors at exit followed an app shutdown request, during teardown.
+
+## 4.1 and 4.2 Wired connection (2026-12-09)
+- After a factory reset (so the user is the headset owner) and developer mode. Ubuntu needed a udev rule for Meta's USB vendor ID: `/etc/udev/rules.d/51-meta-quest.rules` with `SUBSYSTEM=="usb", ATTR{idVendor}=="2833", MODE="0660", GROUP="plugdev", TAG+="uaccess"`.
+- The `coturn` package enables a system service that holds port 3478; `sudo systemctl disable --now coturn` first.
+- Start order that worked: `cloudxr.service start --accept-eula --setup-oob --usb-local` (headset on, awake, joined to any Wi-Fi) opens the page and connects by itself, about a minute; then the simulator and **Start XR**; then the connector. `--defer-oob-connect` was not needed.
+- Headset on a phone hotspot, laptop on a different network: connected, streamed (client address 127.0.0.1), connector passed its prerequisite check and drove the arm, and one episode was recorded in VR.
+- USB link negotiated at 480 Mb/s (USB 2); CloudXR reports a faster USB root is available. Its pre-connect throughput probe was unsupported, so it flags the link health as degraded.
+- Episode over the cable: 1507 frames, success, 25.4 recorded frames per real second over 59 s (median sim speed 82%, step 2.9 ms, drawing step 23.8 ms). The 1.2 flat-screen figure was 24.8; over Wi-Fi before the speed change it was 22.2.
+- An episode recorded 2026-12-08 15:27 (1316 frames, marked unsuccessful) is not in the dataset: that simulator run ended while the background save was still going. Wait for `[dataset] Episode saved` before closing the simulator.
+
+## 3.4, 4.3 and 5.3 (2026-12-09)
+- 3.4 (grasping by hand, flat-screen and VR) and 4.3 (cable unplugged while engaged): reported passed by the operator. How the session was recovered after replugging was not recorded; the guide's recovery steps are untested advice.
+- 5.3: three successful VR episodes over the cable with the arm moving: episodes 1 (1507 frames), 5 (1314) and 6 (1601) of `so101_physics_fix`. Images change, actions move, videos have all frames. Median recorded rate for the morning's simulator run 26.6 frames per real second (flat-screen figure 24.8).
+- Also in the dataset: 2 (641 frames) and 7 (11788) marked unsuccessful; 3 (40) and 4 (383) have constant actions, and 4 is marked successful because the vials were already in the rack. Leave 3 and 4 out of training.
+- 11:36: Isaac Sim reported non-finite joint values once, 17 minutes after the last recording ended.
+- 5.1 (every button, grip, trigger and stick in VR leaves the viewpoint in place): reported passed by the operator; no log kept.

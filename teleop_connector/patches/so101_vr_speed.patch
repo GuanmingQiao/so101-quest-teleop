@@ -1,0 +1,43 @@
+--- a/scripts/so101_teleop.py
++++ b/scripts/so101_teleop.py
+@@ -222,6 +222,17 @@
+         "mock timeline into the configured dataset root, then exit (use "
+         "with --headless; no keyboard or leader needed)",
+     )
++    # LOCAL PATCH (so101-quest-teleop): speed switches.
++    parser.add_argument(
++        "--grasp-guide",
++        action=argparse.BooleanOptionalAction,
++        help="Show the guide line from the gripper to the nearest vial (default: only without --xr)",
++    )
++    parser.add_argument(
++        "--draw-side-camera",
++        action="store_true",
++        help="Keep drawing the side camera's sensor image, which is never recorded",
++    )
+     # LOCAL PATCH (so101-quest-teleop): immersive headset view.
+     parser.add_argument(
+         "--xr",
+@@ -679,6 +690,10 @@
+         self.side_camera.initialize()
+         self.front_camera.initialize()
+         self.external_camera.initialize()
++        # LOCAL PATCH (so101-quest-teleop): the side camera is never recorded,
++        # so do not draw its sensor image (its viewport, if opened, is separate).
++        if not ARGS.draw_side_camera:
++            self.side_camera._render_product.hydra_texture.set_updates_enabled(False)
+         # Sensor render products default to Real-Time when the stage lacks
+         # the /Render settings stack; without DLSS-RR that renders as
+         # one-sample speckle.  Force the renderer mode on the products
+@@ -761,7 +776,10 @@
+         self._build_kinematics()
+         self._validate_fk()
+ 
+-        if not (ARGS.headless or ARGS.test):
++        # LOCAL PATCH (so101-quest-teleop): updating the guide slows every
++        # physics step, and the headset gives depth without it.
++        show_guide = not ARGS.xr if ARGS.grasp_guide is None else ARGS.grasp_guide
++        if show_guide and not (ARGS.headless or ARGS.test):
+             # Depth/occlusion aid: a 3D guide line plus terminal distances.
+             self._create_grasp_guide()
+ 
