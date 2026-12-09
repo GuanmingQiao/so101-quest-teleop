@@ -1,10 +1,10 @@
-# Spec Delta
+# teleop-input-pipeline Specification
 
 ## Purpose
 
 Defines how operator input from a selected device is turned into motion commands, so that devices can be added or swapped without changing how the robot is driven.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Input device selection
 The system SHALL let the operator select the input device and the target robot by name in configuration, and SHALL support a Meta Quest 3 controller of either hand.
@@ -50,8 +50,12 @@ The system SHALL provide controller actions to start or pause, to stop, and to r
 The system SHALL hold the last commanded pose, and SHALL keep sending it, when input is missing, untracked or invalid.
 
 #### Scenario: Controller loses tracking
-- **WHEN** the controller stops being tracked while the clutch is held
+- **WHEN** the controller stops being tracked while the clutch is held, for the configured grace period (default 1 second) or longer
 - **THEN** the arm holds position and, after tracking returns, moves only once the clutch is released and engaged again
+
+#### Scenario: Brief tracking dropout
+- **WHEN** the controller stops being tracked while the clutch is held, for less than the grace period
+- **THEN** the arm holds position while untracked and then follows again without a new squeeze, without jumping to where the hand now is
 
 #### Scenario: Headset disconnects
 - **WHEN** the headset disconnects during a session

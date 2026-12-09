@@ -1,0 +1,19 @@
+# Connector configuration. Names are looked up in the profile registry.
+device = "quest_controller"    # or "simulated" (no headset)
+hand = "right"                 # "left" or "right": only this controller moves the arm
+robot = "so101"
+loop_hz = 60.0
+tracking_grace_s = 1.0         # tracking lost for less than this: the arm carries on without a re-squeeze
+
+[device_options]
+position_scale = 2.0           # robot moves 2x the hand distance; try 1.5 to 3.0
+squeeze_threshold = 0.5
+tilt_scale = 2.0               # gripper tilts up/down 2x the controller; 1.0 = same as the hand
+
+[robot_options]
+
+[sink_options]
+host = "127.0.0.1"
+port = 5015
+scripts_dir = "~/rebot-arm-dli-isaacsim/scripts"   # Seeed checkout, for so101_protocol.py
+check_simulator = true         # refuse to start unless Isaac Sim is listening on the port

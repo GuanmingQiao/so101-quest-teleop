@@ -1,0 +1,355 @@
+# Quest 3 teleoperation of the simulated SO-101 in VR, over a USB cable (Ubuntu 22.04)
+
+Quest 3 controller → CloudXR over USB → Isaac Capture → this connector → Seeed's SO-101 project in Isaac Sim,
+which shows the scene in the headset and records LeRobot datasets. Test results behind this guide are in [checks.md](checks.md).
+
+## Tested versions
+
+| Part | Version |
+|---|---|
+| Laptop | RTX 4080 Laptop (12 GB), 30 GiB RAM, Ubuntu 22.04.5, NVIDIA driver 580.196.07 (Isaac Sim's page lists 595.58.03 as its tested driver; 580 worked here) |
+| Isaac Sim | 6.2.0 standalone zip |
+| Seeed project | [Seeed-Projects/rebot-arm-dli-isaacsim](https://github.com/Seeed-Projects/rebot-arm-dli-isaacsim) commit 6235773 |
+| Seeed LeRobot | [Seeed-Projects/lerobot](https://github.com/Seeed-Projects/lerobot) commit d490e47 (0.7.1) |
+| Python | 3.12.16, uv 0.13.12 |
+| Isaac Capture | 1.8.174a1 (pre-release; keep the pin) |
+| CloudXR runtime | 6.4.1 (downloaded by Isaac Capture on first start) |
+| placo | 0.9.15 |
+| adb, coturn (Ubuntu packages) | 1:10.0.0+r36-9, 4.5.2-3.1 |
+
+All connector packages are pinned in [requirements.lock.txt](../requirements.lock.txt).
+
+## What you need
+
+- A laptop with an NVIDIA GPU of at least 12 GB, Ubuntu 22.04, about 60 GB of free disk, on mains power.
+- A Quest 3 and a USB-C cable that carries data. The headset needs a Meta account that **owns** it
+  (developer mode needs this) and the Meta Horizon app on a phone.
+- A Wi-Fi network for the headset. It does not need to reach the laptop.
+- Access to the private GitHub repository `GuanmingQiao/so101-quest-teleop`: either an SSH key added to your
+  GitHub account, or ask the owner to make it public.
+
+## Folder layout
+
+Everything below is under your home folder. The names matter: the Seeed scripts and this connector look for
+`~/isaacsim`, `~/rebot_lerobot` and `~/rebot-arm-dli-isaacsim` by default.
+
+```text
+~/
+├── isaacsim/                      Isaac Sim 6.2.0 (unzipped)
+├── rebot_lerobot/
+│   ├── lerobot/                   Seeed's LeRobot fork, commit d490e47
+│   └── .venv/                     Python env used by Seeed's recorder (written by the steps below)
+├── rebot-arm-dli-isaacsim/        Seeed project, commit 6235773, plus our patches
+│   ├── scenes/                    sorting scene and the VR copy
+│   ├── scripts/                   so101_teleop.py and friends
+│   └── datasets/<name>/           recorded episodes
+├── so101-quest-teleop/            this repository (branch add-so101-quest-teleop)
+│   └── teleop_connector/
+│       ├── .venv/                 connector Python env
+│       ├── patches/               changes to apply to the Seeed project
+│       ├── scripts/               checks and make_vr_scene.py
+│       ├── config/connector.toml  tuning
+│       └── docs/                  this guide and checks.md
+└── .cloudxr/                      created by CloudXR on first start
+```
+
+## One-time setup
+
+Do these in order. Run each command block in a terminal.
+
+### 1. System packages, NVIDIA driver, uv
+
+```bash
+sudo apt update && sudo apt install -y build-essential linux-headers-$(uname -r) git git-lfs ffmpeg unzip curl adb coturn
+```
+
+```bash
+git lfs install
+```
+
+Install the NVIDIA driver if `nvidia-smi` does not work (Ubuntu: Software & Updates → Additional Drivers, choose a
+proprietary 580 or newer driver, then reboot). Check:
+
+```bash
+nvidia-smi
+```
+
+Install uv (Python package manager), then open a new terminal so `uv` is on the path:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+The `coturn` package starts a system service that holds the port CloudXR needs. Turn it off:
+
+```bash
+sudo systemctl disable --now coturn
+```
+
+### 2. Isaac Sim 6.2.0
+
+Download `isaac-sim-standalone-6.2.0-linux-x86_64.zip` (about 13 GB) from the Isaac Sim
+[download page](https://docs.isaacsim.omniverse.nvidia.com/latest/installation/download.html), into `~/Downloads`
+(the page's link is `https://downloads.isaacsim.nvidia.com/isaac-sim-standalone-6.2.0-linux-x86_64.zip`). Check that
+the file is intact (the page lists this MD5):
+
+```bash
+md5sum ~/Downloads/isaac-sim-standalone-6.2.0-linux-x86_64.zip
+```
+
+It should print `dde88af0b6423dd3135727385a344fb3`. Then:
+
+```bash
+mkdir ~/isaacsim && unzip ~/Downloads/isaac-sim-standalone-6.2.0-linux-x86_64.zip -d ~/isaacsim && cd ~/isaacsim && ./post_install.sh
+```
+
+```bash
+cd ~/isaacsim && ./isaac-sim.compatibility_check.sh
+```
+
+The check should say it passed. The first full start takes a few minutes; if Ubuntu says the app is not
+responding, choose **Wait**.
+
+### 3. Seeed's LeRobot (the recorder's Python environment)
+
+```bash
+mkdir -p ~/rebot_lerobot && cd ~/rebot_lerobot && git clone https://github.com/Seeed-Projects/lerobot.git && git -C lerobot checkout d490e47
+```
+
+```bash
+cd ~/rebot_lerobot && uv venv --python 3.12 .venv && VIRTUAL_ENV=.venv uv pip install -e "./lerobot[dataset,viz,training,feetech,hardware]"
+```
+
+### 4. The Seeed project
+
+It must be in `~/rebot-arm-dli-isaacsim` (the connector looks for it there). Its robot and scene files are Git LFS
+files, so `git lfs install` (step 1) must come first.
+
+```bash
+cd ~ && git clone https://github.com/Seeed-Projects/rebot-arm-dli-isaacsim.git && cd rebot-arm-dli-isaacsim && git checkout 6235773 && git lfs pull
+```
+
+Check that the LFS files are real files and not small pointer files (the first number should be large):
+
+```bash
+du -h ~/rebot-arm-dli-isaacsim/assets/so101/*.usd | head -3
+```
+
+### 5. This repository
+
+Clone it next to the others (it is private; use your GitHub login or SSH key) and use the branch below:
+
+```bash
+cd ~ && git clone --branch add-so101-quest-teleop git@github.com:GuanmingQiao/so101-quest-teleop.git
+```
+
+All remaining commands that say "in `teleop_connector/`" are run from here:
+
+```bash
+cd ~/so101-quest-teleop/teleop_connector
+```
+
+### 6. Apply the patches to the Seeed project
+
+Run once from `teleop_connector/`, and again after any `git pull` in the Seeed project. The patches are needed for
+saving episodes, recording close to 30 frames per second, the VR mode and the vial physics fix. They apply in
+file-name order to a clean checkout of commit 6235773:
+
+```bash
+for p in "$PWD"/patches/*.patch; do git -C ~/rebot-arm-dli-isaacsim apply "$p" || break; done
+```
+
+If one fails, the Seeed project is not clean: `git -C ~/rebot-arm-dli-isaacsim status` shows what differs.
+
+### 7. Connector environment
+
+In `teleop_connector/`:
+
+```bash
+uv venv --python 3.12 .venv
+```
+
+```bash
+VIRTUAL_ENV=.venv uv pip install -e "$HOME/rebot_lerobot/lerobot[kinematics]" "isaaccapture[cloudxr,retargeters-lite]~=1.8.0" pytest usd-core --extra-index-url https://pypi.nvidia.com --prerelease=allow --index-strategy unsafe-best-match
+```
+
+Check it (no headset or simulator needed; the tests should all pass):
+
+```bash
+.venv/bin/python -m pytest -q
+```
+
+### 8. VR viewpoint scene
+
+VR uses a copy of the sorting scene with a saved starting position behind the robot,
+`~/rebot-arm-dli-isaacsim/scenes/so101_vials_sorting_vr.usd`. Create it after applying the patches, and again
+whenever the original scene changes (it overwrites the old copy). In `teleop_connector/`:
+
+```bash
+.venv/bin/python scripts/make_vr_scene.py
+```
+
+### 9. Wired connection to the headset
+
+Let Ubuntu talk to the headset over USB:
+
+```bash
+echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="2833", MODE="0660", GROUP="plugdev", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/51-meta-quest.rules
+```
+
+```bash
+sudo udevadm control --reload-rules && sudo udevadm trigger
+```
+
+Turn on **developer mode** in the Meta Horizon phone app (Menu → Devices → your headset → Headset settings →
+Developer mode); the account must own the headset. Join the headset to a Wi-Fi network, plug the cable in, put the
+headset on and accept **Allow USB debugging** (tick "Always allow"). Check:
+
+```bash
+adb devices
+```
+
+The headset must be listed as `device`, not `unauthorized` or `no permissions`.
+
+### 10. Stop the laptop suspending
+
+Turn off automatic suspend (Settings → Power), keep the lid open and stay on mains power. A suspend during a
+session once left the GPU unusable until reboot (`cuInit` error 999, "Xid 154" in `journalctl -k`).
+
+## Starting a session
+
+Before you start: clear your working space, keep the headset's boundary on (in VR you cannot see the room),
+put the headset on or keep it awake, join it to Wi-Fi and plug in the cable.
+
+**1. CloudXR** (first terminal). The first run downloads the CloudXR runtime and asks you to accept NVIDIA's licence.
+
+```bash
+cd ~/so101-quest-teleop/teleop_connector && .venv/bin/python -m isaaccapture.cloudxr.service start --accept-eula --setup-oob --usb-local
+```
+
+It opens the client page on the headset and connects by itself, which takes about a minute. If the headset
+shows a certificate warning or an **Allow** prompt, accept it. To check the link:
+
+```bash
+cd ~/so101-quest-teleop/teleop_connector && .venv/bin/python -m isaaccapture.cloudxr.service status
+```
+
+A working session shows `CloudXR OOB: active`.
+
+**2. Isaac Sim**, in a second terminal:
+
+```bash
+source ~/.cloudxr/run/cloudxr.env && cd ~/rebot-arm-dli-isaacsim && ./run_so101.sh --xr --scene scenes/so101_vials_sorting_vr.usd --no-start-bridge --single-viewport --realtime-renderer --dataset-root datasets/so101_physics_fix
+```
+
+Wait for the arm and the `[teleop:HOLD]` lines, then click **Start XR**. The scene appears in the headset.
+
+**3. Connector**, in a third terminal:
+
+```bash
+cd ~/so101-quest-teleop/teleop_connector && ./start_connector.sh
+```
+
+It checks the prerequisites first, names anything missing, and sends nothing until all are present.
+`./start_connector.sh --check-only` just checks (run it from `teleop_connector/`).
+
+**Facing direction:** you start behind the robot, facing the way it faces. If the table is not in front of you,
+or your hand directions do not match the view, face forward and use the headset's recentre function. Your
+forward, left and up then move the gripper forward, left and up. You can lean to look around the vials.
+
+**To finish:** wait for any save to complete (see below), close Isaac Sim and the connector, then:
+
+```bash
+cd ~/so101-quest-teleop/teleop_connector && .venv/bin/python -m isaaccapture.cloudxr.service stop
+```
+
+**If the cable comes out:** the arm holds still. Plug it back in. If the view or the controller does not come
+back, stop and start CloudXR (step 1), click **Start XR** again, and press A twice.
+
+**Monitor instead of VR:** leave `--xr` and `--scene ...` out of step 2, do not click Start XR, and watch the
+laptop screen.
+
+## Controls (right hand; set `hand = "left"` to use the left, where A/B are X/Y)
+
+| Action | Control |
+|---|---|
+| Start moving | press **A** twice (stopped → paused → running) |
+| Pause / resume | **A** |
+| Move the arm | hold **grip** (clutch) and move |
+| Close the gripper | **trigger** (proportional) |
+| Return the arm home | **B** |
+| Stop | **A** and **B** together |
+
+The session goes back to *stopped* after a connector restart or a longer tracking loss: press A twice again.
+The connector's terminal prints each state change.
+
+**Using the clutch:** release the grip, move your hand somewhere comfortable, squeeze again. The arm stays
+still meanwhile. Do this often, and keep the controller where the headset can see it.
+
+## Recording episodes
+
+Click the 3D view once so it receives keys.
+
+| Key (in the 3D view) | Action |
+|---|---|
+| **S** | start / stop and save an episode |
+| **C** | cancel the episode |
+| **R** | reset the scene and move the vials |
+
+**Between episodes, in this order:**
+
+1. Release the grip and press **B**; wait for the arm to reach home.
+2. Press **R** in the 3D view.
+
+The link to the simulator is one-way, so pressing R first would send the reset arm back to where it was.
+Always reset before the next recording: if the vials are still in the rack, an episode can be marked
+successful without the arm doing anything.
+
+Recording keys are on the laptop keyboard; the controller buttons do not record or reset.
+
+**Saving takes a while.** After the second **S**, wait for `[dataset] Episode saved` before closing Isaac Sim,
+or the episode is lost.
+
+Datasets are written to the `--dataset-root` folder (above: `datasets/so101_physics_fix` in the Seeed project).
+Do not mix them with episodes recorded before the vial physics patch.
+
+## Tuning ([config/connector.toml](../config/connector.toml); restart the connector after a change)
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `position_scale` | 2.0 | arm moves this many times your hand distance. Lower for fine work, higher to reach with less movement |
+| `tilt_scale` | 2.0 | gripper tilts up/down this many times the controller tilt |
+| `squeeze_threshold` | 0.5 | how hard to squeeze the grip |
+| `tracking_grace_s` | 1.0 | tracking lost for less than this: no re-squeeze needed. 0 = always re-squeeze. Keep at 0 for a real arm |
+| `hand` | right | which controller |
+
+## Known limits
+
+- The simulation runs slower than real time in VR, about 80% while recording.
+- Over the tested cable and port the link runs at USB 2 speed. If the picture is choppy, try a USB 3 cable and port.
+- A gripped vial stops the jaw partly open; this is expected.
+- The arm stops 1 cm above the table. After pushing your hand far below that point you must lift it just as far
+  before the arm rises; releasing and squeezing the grip again also clears it.
+- You see more in the headset than the recording cameras do.
+- Near full stretch the gripper can only tilt about 22° down. Pull back to get a steeper angle.
+- The elbow can occasionally swing between its two shapes.
+- The operator faces a fixed direction; the system does not follow head direction.
+
+## Troubleshooting
+
+| Symptom | Do this |
+|---|---|
+| `adb devices` shows `no permissions` | Check the udev rule (setup step 3), then unplug and replug |
+| `adb devices` shows `unauthorized` | Put the headset on and accept **Allow USB debugging** |
+| CloudXR cannot start the TURN server, or port 3478 is busy | `sudo systemctl disable --now coturn` |
+| Status: "Headset has no non-loopback network" | Join the headset to any Wi-Fi network |
+| Headset does not connect, or "CloudXR session stopped" | Wake the headset, run `... service stop`, then start again |
+| `[physics] Non-finite joint values` in Isaac Sim | Press **R** |
+| Connector: "Isaac Sim is not listening on UDP 5015" | Start Isaac Sim and wait until its status lines appear |
+| Grip does nothing | State is paused or stopped: press A. After a reset (B), release the grip once |
+| Arm stops and the log says input lost | The headset cannot see the controller. Bring it into view. After a loss of 1 s or more, release and squeeze again (the gripper stays closed while you hold the trigger) |
+| Isaac Sim stops reacting while the connector runs | Close it (Ctrl+C) and start it again, then restart the connector |
+| `CUDA error 999` in Isaac Sim | Reboot |
+
+To record diagnostic data, set `TELEOP_SAMPLE_LOG=samples.csv` and `TELEOP_COMMAND_LOG=commands.csv` before
+`./start_connector.sh`.

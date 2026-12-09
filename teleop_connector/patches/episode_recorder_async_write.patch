@@ -1,0 +1,111 @@
+diff --git a/scripts/episode_recorder.py b/scripts/episode_recorder.py
+index f356204..6726c8b 100644
+--- a/scripts/episode_recorder.py
++++ b/scripts/episode_recorder.py
+@@ -10,6 +10,7 @@ import subprocess
+ import time
+ import uuid
+ from collections import deque
++from concurrent.futures import ThreadPoolExecutor
+ from pathlib import Path
+ from typing import Any
+ 
+@@ -60,6 +61,11 @@ class EpisodeRecorder:
+         self.image_edge_std_sums = {name: 0.0 for name in CAMERA_NAMES}
+         self.last_image_edge_std = {name: 0.0 for name in CAMERA_NAMES}
+         self.started_at = 0.0
++        # LOCAL PATCH (so101-quest-teleop): write images and compute their
++        # statistics on worker threads, so the simulation loop only copies
++        # the frames (about 17 ms per frame was spent here on the loop).
++        self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="rec")
++        self._futures: deque = deque()
+         self.pending: deque[Path] = deque()
+         self.active_process: subprocess.Popen | None = None
+         self.active_path: Path | None = None
+@@ -102,6 +108,7 @@ class EpisodeRecorder:
+         if not self.recording or self.current_path is None:
+             return
+         expected_width, expected_height = self.resolution
++        frames: dict[str, np.ndarray] = {}
+         for camera_name in CAMERA_NAMES:
+             rgb = np.asarray(images[camera_name], dtype=np.uint8)
+             if rgb.shape != (expected_height, expected_width, 3):
+@@ -109,11 +116,24 @@ class EpisodeRecorder:
+                     f"{camera_name} image shape is {rgb.shape}; "
+                     f"expected {(expected_height, expected_width, 3)}"
+                 )
++            frames[camera_name] = rgb.copy()
++        self._futures.append(
++            self._executor.submit(
++                self._write_frame, frames, self.current_path, self.frame_count
++            )
++        )
++        self._drain(limit=8)
++        self.actions.append(np.asarray(action, dtype=np.float32).copy())
++        self.states.append(np.asarray(state, dtype=np.float32).copy())
++        self.frame_count += 1
++
++    def _write_frame(
++        self, frames: dict[str, np.ndarray], path: Path, frame_index: int
++    ) -> dict[str, tuple[float, float]]:
++        stats: dict[str, tuple[float, float]] = {}
++        for camera_name, rgb in frames.items():
+             image_path = (
+-                self.current_path
+-                / "images"
+-                / camera_name
+-                / f"frame_{self.frame_count:06d}.jpg"
++                path / "images" / camera_name / f"frame_{frame_index:06d}.jpg"
+             )
+             ok = cv2.imwrite(
+                 str(image_path),
+@@ -122,14 +142,24 @@ class EpisodeRecorder:
+             )
+             if not ok:
+                 raise RuntimeError(f"Unable to write image: {image_path}")
+-            self.image_std_sums[camera_name] += float(np.std(rgb))
+             gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+-            self.image_edge_std_sums[camera_name] += float(
+-                np.std(cv2.Laplacian(gray, cv2.CV_32F))
++            stats[camera_name] = (
++                float(np.std(rgb)),
++                float(np.std(cv2.Laplacian(gray, cv2.CV_32F))),
+             )
+-        self.actions.append(np.asarray(action, dtype=np.float32).copy())
+-        self.states.append(np.asarray(state, dtype=np.float32).copy())
+-        self.frame_count += 1
++        return stats
++
++    def _collect(self, future) -> None:
++        for camera_name, (std, edge_std) in future.result().items():
++            self.image_std_sums[camera_name] += std
++            self.image_edge_std_sums[camera_name] += edge_std
++
++    def _drain(self, limit: int = 0) -> None:
++        """Collect finished writes; with limit=0 wait for all, else keep at most limit queued."""
++        while self._futures and (
++            limit == 0 or len(self._futures) > limit or self._futures[0].done()
++        ):
++            self._collect(self._futures.popleft())
+ 
+     def stop(
+         self,
+@@ -142,6 +172,7 @@ class EpisodeRecorder:
+             return None
+         episode_path = self.current_path
+         self.recording = False
++        self._drain()
+         if self.frame_count == 0:
+             print("[record-warn] The current episode has no frames and was canceled")
+             shutil.rmtree(episode_path, ignore_errors=True)
+@@ -198,6 +229,10 @@ class EpisodeRecorder:
+             return
+         cancelled_path = self.current_path
+         self.recording = False
++        try:
++            self._drain()
++        except Exception:
++            self._futures.clear()
+         shutil.rmtree(cancelled_path, ignore_errors=True)
+         self._clear_current()
+         print("[record] Current episode canceled; no dataset data was written")
