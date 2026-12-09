@@ -16,7 +16,7 @@ Depth alone does not make the workflow usable. In both flat-screen and VR runs, 
 - Recording and scene reset stay on the laptop keys. No controller buttons or in-headset recording indicator are added.
 - The existing flat-screen mode, keyboard keys and dataset format stay as they are.
 
-**Checked** (hardware): Isaac Sim's VR view is smooth, the saved viewpoint works, the connector reads the controller while Isaac Sim holds the VR view, and VR recording stays within the frame-rate limit (`docs/checks.md`). The vial faults are traced to their causes and fixed in scripted tests. **Not yet checked:** the fixes by hand, and the wired connection.
+**Checked** (hardware): Isaac Sim's VR view is smooth, the saved viewpoint works, the connector reads the controller while Isaac Sim holds the VR view, and VR recording stays within the frame-rate limit (`DEVLOG.md`). The vial faults are traced to their causes and fixed in scripted tests. **Not yet checked:** the fixes by hand, and the wired connection.
 
 ## Capabilities
 

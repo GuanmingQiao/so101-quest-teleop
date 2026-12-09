@@ -48,7 +48,7 @@ Wired mode, from the installed `isaaccapture` code:
 
 ### D2. Rendering in VR mode
 
-In `--xr` mode only: remove the 30 Hz app-loop limit and make the draw interval an option (`--xr-render-every`, physics steps per drawn frame). The defaults come from the measurements in `docs/checks.md`. Flat-screen settings stay untouched.
+In `--xr` mode only: remove the 30 Hz app-loop limit and make the draw interval an option (`--xr-render-every`, physics steps per drawn frame). The defaults come from the measurements in `DEVLOG.md`. Flat-screen settings stay untouched.
 
 ### D3. Viewpoint from the saved scene copy
 
@@ -81,7 +81,7 @@ The connector discards hand travel beyond its workspace box, so that reversing m
 
 ### D7. Drop work that VR does not need
 
-The grasp guide is off by default with `--xr`: updating it every physics step held the simulation to 62% of real time when not recording (`docs/checks.md`), and the headset gives depth without it. The side camera's sensor image is never recorded, so it is not drawn in either mode. Options restore both. Flat-screen mode keeps the guide.
+The grasp guide is off by default with `--xr`: updating it every physics step held the simulation to 62% of real time when not recording (`DEVLOG.md`), and the headset gives depth without it. The side camera's sensor image is never recorded, so it is not drawn in either mode. Options restore both. Flat-screen mode keeps the guide.
 
 ## Risks / Trade-offs
 

@@ -1,7 +1,7 @@
 # Quest 3 teleoperation of the simulated SO-101 in VR, over a USB cable (Ubuntu 22.04)
 
 Quest 3 controller → CloudXR over USB → Isaac Capture → this connector → Seeed's SO-101 project in Isaac Sim,
-which shows the scene in the headset and records LeRobot datasets. Test results behind this guide are in [checks.md](checks.md).
+which shows the scene in the headset and records LeRobot datasets. How the pieces fit is in [ARCHITECTURE.md](ARCHITECTURE.md); test results behind this guide are in [DEVLOG.md](DEVLOG.md).
 
 ## Tested versions
 
@@ -17,7 +17,7 @@ which shows the scene in the headset and records LeRobot datasets. Test results 
 | placo | 0.9.15 |
 | adb, coturn (Ubuntu packages) | 1:10.0.0+r36-9, 4.5.2-3.1 |
 
-All connector packages are pinned in [requirements.lock.txt](../requirements.lock.txt).
+All connector packages are pinned in [requirements.lock.txt](teleop_connector/requirements.lock.txt).
 
 ## What you need
 
@@ -42,12 +42,12 @@ Everything below is under your home folder. The names matter: the Seeed scripts 
 │   ├── scripts/                   so101_teleop.py and friends
 │   └── datasets/<name>/           recorded episodes
 ├── so101-quest-teleop/            this repository (main branch)
+│   ├── SETUP.md, ARCHITECTURE.md, DEVLOG.md
 │   └── teleop_connector/
 │       ├── .venv/                 connector Python env
 │       ├── patches/               changes to apply to the Seeed project
 │       ├── scripts/               checks and make_vr_scene.py
 │       ├── config/connector.toml  tuning
-│       └── docs/                  this guide and checks.md
 └── .cloudxr/                      created by CloudXR on first start
 ```
 
@@ -311,7 +311,7 @@ or the episode is lost.
 Datasets are written to the `--dataset-root` folder (above: `datasets/so101_physics_fix` in the Seeed project).
 Do not mix them with episodes recorded before the vial physics patch.
 
-## Tuning ([config/connector.toml](../config/connector.toml); restart the connector after a change)
+## Tuning ([teleop_connector/config/connector.toml](teleop_connector/config/connector.toml); restart the connector after a change)
 
 | Setting | Default | Meaning |
 |---|---|---|

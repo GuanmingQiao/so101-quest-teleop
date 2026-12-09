@@ -1,4 +1,6 @@
-# Feasibility check results
+# Development log
+
+Test results and decisions in the order they were made. Setup is in [SETUP.md](SETUP.md); how the pieces fit is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 Laptop: ROG Strix G634JZ, i9-13980HX, RTX 4080 Laptop (12 GB), 30 GiB RAM, no swap, Ubuntu 22.04.5, driver 580.196.07, graphics mode `on-demand`.
 
@@ -181,8 +183,8 @@ Changed (user decision): losses shorter than 1 s (`tracking_grace_s`) now carry 
 Dataset `so101_vials_front_side`: episode 0 (3539 frames) has changing action and state (range 200), changing images from both cameras (front 40 to 55, external 5.6 to 7.6 mean change) and loads with `lerobot-dataset-viz` (saved to a .rrd file). Episodes 1 and 2 (457 and 166 frames) are unusable: the headset was disconnected, so action and state never change. The user closed the task with one usable episode instead of three; the reset order between episodes was not verified in a recording.
 
 ## 6.1 and 6.2 Documentation (2026-12-07)
-- 6.1: [guide.md](guide.md). The user started CloudXR, Isaac Sim and the connector from fresh terminals with its commands. A fresh shell passed `--check-only` and the tests, and the patches match the Seeed checkout. One-time installation was not repeated from scratch.
-- 6.2: [adding.md](adding.md). A new device built only from the example in the notes drove the arm through the loop.
+- 6.1: [SETUP.md](SETUP.md). The user started CloudXR, Isaac Sim and the connector from fresh terminals with its commands. A fresh shell passed `--check-only` and the tests, and the patches match the Seeed checkout. One-time installation was not repeated from scratch.
+- 6.2: [ARCHITECTURE.md](ARCHITECTURE.md) (section 8). A new device built only from the example in the notes drove the arm through the loop.
 
 ## Open gaps when the change was archived (2026-12-07)
 - No further episodes were recorded after the three listed under 5.3 (one usable).
