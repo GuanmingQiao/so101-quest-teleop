@@ -25,8 +25,6 @@ All connector packages are pinned in [requirements.lock.txt](../requirements.loc
 - A Quest 3 and a USB-C cable that carries data. The headset needs a Meta account that **owns** it
   (developer mode needs this) and the Meta Horizon app on a phone.
 - A Wi-Fi network for the headset. It does not need to reach the laptop.
-- Access to the private GitHub repository `GuanmingQiao/so101-quest-teleop`: either an SSH key added to your
-  GitHub account, or ask the owner to make it public.
 
 ## Folder layout
 
@@ -43,7 +41,7 @@ Everything below is under your home folder. The names matter: the Seeed scripts 
 │   ├── scenes/                    sorting scene and the VR copy
 │   ├── scripts/                   so101_teleop.py and friends
 │   └── datasets/<name>/           recorded episodes
-├── so101-quest-teleop/            this repository (branch add-so101-quest-teleop)
+├── so101-quest-teleop/            this repository (main branch)
 │   └── teleop_connector/
 │       ├── .venv/                 connector Python env
 │       ├── patches/               changes to apply to the Seeed project
@@ -137,10 +135,10 @@ du -h ~/rebot-arm-dli-isaacsim/assets/so101/*.usd | head -3
 
 ### 5. This repository
 
-Clone it next to the others (it is private; use your GitHub login or SSH key) and use the branch below:
+Clone it next to the others:
 
 ```bash
-cd ~ && git clone --branch add-so101-quest-teleop git@github.com:GuanmingQiao/so101-quest-teleop.git
+cd ~ && git clone https://github.com/GuanmingQiao/so101-quest-teleop.git
 ```
 
 All remaining commands that say "in `teleop_connector/`" are run from here:
