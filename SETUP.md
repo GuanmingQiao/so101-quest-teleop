@@ -276,6 +276,9 @@ source ~/.cloudxr/run/cloudxr.env && cd "${SO101_WORKSPACE:-$HOME}"/rebot-arm-dl
 
 Wait for the arm and the `[teleop:HOLD]` lines, then click **Start XR**. The scene appears in the headset.
 
+Change the folder after `--dataset-root` to choose [where episodes are saved](#where-episodes-are-saved), and keep
+the other flags to get the [speed we measured](#simulation-speed-settings).
+
 **3. Connector**, in a third terminal:
 
 ```bash
@@ -342,8 +345,53 @@ Recording keys are on the laptop keyboard; the controller buttons do not record 
 **Saving takes a while.** After the second **S**, wait for `[dataset] Episode saved` before closing Isaac Sim,
 or the episode is lost.
 
-Datasets are written to the `--dataset-root` folder (above: `datasets/so101_physics_fix` in the Seeed project).
-Do not mix them with episodes recorded before the vial physics patch.
+### Where episodes are saved
+
+Set it with `--dataset-root` in the Isaac Sim command (step 2). `so101_physics_fix` is only the name used in this
+guide. Use any folder, for example `--dataset-root datasets/my_task`:
+
+| You pass | Episodes go to |
+|---|---|
+| a relative path, `datasets/my_task` | inside the Seeed project (`run_so101.sh` changes to that folder first) |
+| an absolute path, `"$HOME"/so101_datasets/my_task` | exactly there |
+| no `--dataset-root` | `datasets/so101_vials_front_side` in the Seeed project |
+
+- A new name starts a new dataset. Do not create the folder yourself: an existing folder that is not a LeRobot
+  dataset makes saving fail, even if it is empty.
+- The name of an existing dataset adds episodes to it.
+- Do not add to a dataset recorded before the vial physics patch.
+
+The default comes from `recording.dataset_root` in the Seeed project's `config/domain_randomization_so101.json`.
+The same section sets `repo_id` (default `local/so101_vials_front_side`) and `task_name`, the task description stored
+with each episode. Override them for one session with `--repo-id` and `--task-name`. Changing the folder does not
+change either of them.
+
+## Simulation speed settings
+
+The step 2 command and the defaults that `--xr` brings are the settings our figures were measured with. All are
+Isaac Sim flags: add or change them in that command and restart Isaac Sim.
+
+| Flag | Value used | Effect |
+|---|---|---|
+| `--realtime-renderer` | in the command | recording cameras render in Real-Time instead of Path Tracing, a much lighter GPU load |
+| `--single-viewport` | in the command | no extra camera windows on the laptop; recording still captures them |
+| `--xr-resolution` | 0.5 (default) | headset image size multiplier, 0.1 to 2.0. Lower is faster and blurrier |
+| `--xr-render-every` | 4 (default) | physics steps per drawn frame: 4 draws at up to 30 Hz. Fewer steps draw more often and cost speed |
+| `--grasp-guide` | off with `--xr` | shows the guide line to the nearest vial; makes the simulation much slower when not recording |
+| `--draw-side-camera` | off | draws a camera that is never recorded; costs about 1 ms per drawn frame |
+
+The last two exist only after the patches (setup step 6), and so do the `--xr` flags.
+
+Measured on the [tested laptop](#tested-versions) while recording, one VR run per setting:
+
+| `--xr-resolution` | Simulation speed | Recorded frames/s (the dataset assumes 30) |
+|---|---|---|
+| 0.5 | 85% | 25.7 |
+| 0.75 | 78% | 23.5 |
+| 1.0 | 72% | 22.0 |
+
+To see these figures on your machine, read the `[xr] sim speed` line that Isaac Sim prints once a second with
+`--xr`. Stay on mains power. A different GPU will give different numbers.
 
 ## Tuning ([teleop_connector/config/connector.toml](teleop_connector/config/connector.toml); restart the connector after a change)
 
@@ -357,7 +405,8 @@ Do not mix them with episodes recorded before the vial physics patch.
 
 ## Known limits
 
-- The simulation runs slower than real time in VR, about 80% while recording.
+- The simulation runs slower than real time in VR, about 80 to 85% while recording
+  (see [Simulation speed settings](#simulation-speed-settings)).
 - Over the tested cable and port the link runs at USB 2 speed. If the picture is choppy, try a USB 3 cable and port.
 - A gripped vial stops the jaw partly open; this is expected.
 - The arm stops 1 cm above the table. After pushing your hand far below that point you must lift it just as far

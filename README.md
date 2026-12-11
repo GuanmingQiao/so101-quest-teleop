@@ -43,6 +43,13 @@ cd ~/so101-quest-teleop/teleop_connector && ./start_connector.sh
 
 `--accept-eula` accepts NVIDIA's CloudXR licence.
 
+**Where episodes are saved:** the folder after `--dataset-root`. `so101_physics_fix` is only an example; a relative
+path is inside the Seeed project. See [Where episodes are saved](SETUP.md#where-episodes-are-saved).
+
+**Speed:** keep `--single-viewport` and `--realtime-renderer`. `--xr` already uses `--xr-resolution 0.5` and
+`--xr-render-every 4`; raising the resolution costs frame rate. See
+[Simulation speed settings](SETUP.md#simulation-speed-settings).
+
 ## Controls
 
 Right-hand controller by default.
