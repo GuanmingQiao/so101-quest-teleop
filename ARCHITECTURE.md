@@ -139,7 +139,7 @@ arm when packets stop for 0.5 s and refuses to record on stale input. **The link
 not told about joint state or a scene reset, which is why the guide says to press B and wait before pressing R.
 
 We change the Seeed checkout with six patches in [teleop_connector/patches/](teleop_connector/patches/), applied in
-file-name order to commit 6235773:
+file-name order to commit 6235773. [What each one changes and why](teleop_connector/patches/README.md).
 
 | Patch | What it does |
 |---|---|
