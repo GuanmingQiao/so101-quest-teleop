@@ -21,4 +21,4 @@
 
 ## 4. Integration
 
-- [ ] 4.1 With the default location, run `pytest` and `./start_connector.sh --check-only` with CloudXR and Isaac Sim running; verify both pass
+- [x] 4.1 With the default location, run `pytest` and `./start_connector.sh --check-only` with CloudXR and Isaac Sim running; verify both pass

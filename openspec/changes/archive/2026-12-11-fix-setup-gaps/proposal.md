@@ -3,7 +3,7 @@
 ## Why
 
 The setup only works as written on the author's laptop: parts assume folders directly under the home folder, the
-lock file names the author's own path, and [SETUP.md](../../../SETUP.md) has gaps that would stop a new user.
+lock file names the author's own path, and [SETUP.md](../../../../SETUP.md) has gaps that would stop a new user.
 Students will follow these steps, and `add-guided-installer` depends on the fixes.
 
 ## What Changes
