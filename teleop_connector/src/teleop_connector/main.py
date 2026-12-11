@@ -41,7 +41,7 @@ def main(argv=None, *, sink_factory=SeeedUdpSink, check=preflight.check) -> int:
     device_options = {**device_options, "home_pose": robot.home_matrix(), "measured_pose": robot.measured_matrix}
     sink_opts = config.sink_options
     sink = sink_factory(host=sink_opts.get("host", "127.0.0.1"), port=int(sink_opts.get("port", 5015)),
-                        scripts_dir=sink_opts.get("scripts_dir", "~/rebot-arm-dli-isaacsim/scripts"))
+                        scripts_dir=sink_opts.get("scripts_dir"))
     source = device.create_source(device_options)
     controller = Controller(source, robot, sink, status_every=int(config.loop_hz),
                             grace_s=config.tracking_grace_s)

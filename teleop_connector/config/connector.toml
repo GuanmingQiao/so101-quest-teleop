@@ -15,5 +15,6 @@ tilt_scale = 2.0               # gripper tilts up/down 2x the controller; 1.0 = 
 [sink_options]
 host = "127.0.0.1"
 port = 5015
-scripts_dir = "~/rebot-arm-dli-isaacsim/scripts"   # Seeed checkout, for so101_protocol.py
+# The Seeed checkout is found in $SO101_WORKSPACE, or the home folder. Set this only to use another one:
+# scripts_dir = "~/rebot-arm-dli-isaacsim/scripts"
 check_simulator = true         # refuse to start unless Isaac Sim is listening on the port

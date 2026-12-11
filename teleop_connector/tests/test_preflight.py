@@ -3,14 +3,15 @@ from pathlib import Path
 
 from teleop_connector import main as main_module
 from teleop_connector.config import Config
+from teleop_connector.paths import seeed_project
 from teleop_connector.preflight import check
 
 OK = dict(env={"XR_RUNTIME_JSON": __file__}, tcp_listening=lambda p: True, udp_free=lambda h, p: False, importable=lambda m: True)
 
 
 def config(**kw):
-    sink = {"scripts_dir": str(Path(__file__).parent), "check_simulator": True}
-    sink["scripts_dir"] = str(Path.home() / "rebot-arm-dli-isaacsim/scripts")
+    sink = {"check_simulator": True}
+    sink["scripts_dir"] = str(seeed_project() / "scripts")
     return Config(device="quest_controller", sink_options=sink, **kw)
 
 
@@ -31,6 +32,10 @@ def test_each_missing_item_is_named():
     bad = Config(device="quest_controller", sink_options={"scripts_dir": "/nonexistent"})
     assert has(check(bad, **OK), "Seeed project not found")
     assert has(check(config(robot_options={"urdf": "/nonexistent.urdf"}), **OK), "SO-101 model file missing")
+
+
+def test_cloudxr_hint_is_the_usb_start_command():
+    assert has(check(config(), **{**OK, "tcp_listening": lambda p: False}), "--setup-oob --usb-local")
 
 
 def test_all_problems_reported_together_and_unknown_names_listed():

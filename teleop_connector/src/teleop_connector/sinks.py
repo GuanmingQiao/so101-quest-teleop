@@ -30,13 +30,15 @@ import time
 from pathlib import Path
 
 from .intents import ALL_JOINTS
+from .paths import seeed_project
 
-DEFAULT_SEEED_SCRIPTS = Path.home() / "rebot-arm-dli-isaacsim" / "scripts"
+def load_protocol(scripts_dir: str | Path | None = None):
+    """Import Seeed's `so101_protocol.py` from the checkout (design D7).
 
-
-def load_protocol(scripts_dir: str | Path = DEFAULT_SEEED_SCRIPTS):
-    """Import Seeed's `so101_protocol.py` from the checkout (design D7)."""
-    path = Path(scripts_dir).expanduser() / "so101_protocol.py"
+    Without `scripts_dir`, the checkout in the workspace folder is used (see `paths`).
+    """
+    scripts = Path(scripts_dir).expanduser() if scripts_dir else seeed_project() / "scripts"
+    path = scripts / "so101_protocol.py"
     if not path.is_file():
         raise FileNotFoundError(f"Seeed protocol file not found: {path}")
     spec = importlib.util.spec_from_file_location("so101_protocol", path)
@@ -56,7 +58,7 @@ class SeeedUdpSink:
 
     SOURCE = "so101_connector"
 
-    def __init__(self, host: str = "127.0.0.1", port: int = 5015, scripts_dir: str | Path = DEFAULT_SEEED_SCRIPTS,
+    def __init__(self, host: str = "127.0.0.1", port: int = 5015, scripts_dir: str | Path | None = None,
                  clock=time.time):
         self.protocol = load_protocol(scripts_dir)
         self.address = (host, int(port))

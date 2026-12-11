@@ -23,13 +23,24 @@ All connector packages are pinned in [requirements.lock.txt](teleop_connector/re
 
 - A laptop with an NVIDIA GPU of at least 12 GB, Ubuntu 22.04, about 60 GB of free disk, on mains power.
 - A Quest 3 and a USB-C cable that carries data. The headset needs a Meta account that **owns** it
-  (developer mode needs this) and the Meta Horizon app on a phone.
+  (developer mode needs this), the Meta Horizon app on a phone, and a developer team (step 9).
 - A Wi-Fi network for the headset. It does not need to reach the laptop.
 
 ## Folder layout
 
-Everything below is under your home folder. The names matter: the Seeed scripts and this connector look for
-`~/isaacsim`, `~/rebot_lerobot` and `~/rebot-arm-dli-isaacsim` by default.
+The layout below puts everything under your home folder. The names matter: the Seeed scripts and this connector
+look for `~/isaacsim`, `~/rebot_lerobot` and `~/rebot-arm-dli-isaacsim` by default.
+
+To keep `rebot_lerobot` and `rebot-arm-dli-isaacsim` somewhere else, set `SO101_WORKSPACE` to the folder that
+holds both of them (they must stay side by side). Add the line to `~/.bashrc` so every terminal has it, then open a
+new terminal:
+
+```bash
+echo 'export SO101_WORKSPACE="$HOME/so101"' >> ~/.bashrc
+```
+
+Skip this to use your home folder; the commands below work either way. Isaac Sim has its own setting,
+`ISAACSIM_ROOT`, if it is not in `~/isaacsim`.
 
 ```text
 ~/
@@ -66,7 +77,15 @@ git lfs install
 ```
 
 Install the NVIDIA driver if `nvidia-smi` does not work (Ubuntu: Software & Updates → Additional Drivers, choose a
-proprietary 580 or newer driver, then reboot). Check:
+proprietary 580 or newer driver, then reboot).
+
+If the laptop has **Secure Boot** on, installing the driver may ask you to make up a password. Remember it: it is
+needed once, at the next restart. A blue text screen (MokManager) then appears before Ubuntu starts. Choose
+**Enroll MOK**, confirm, enter that password and reboot. If you skip the screen, the driver does not load; install
+it again to get another chance
+([Ubuntu's Secure Boot page](https://documentation.ubuntu.com/security/security-features/platform-protections/secure-boot/)).
+
+Check:
 
 ```bash
 nvidia-smi
@@ -111,26 +130,26 @@ responding, choose **Wait**.
 ### 3. Seeed's LeRobot (the recorder's Python environment)
 
 ```bash
-mkdir -p ~/rebot_lerobot && cd ~/rebot_lerobot && git clone https://github.com/Seeed-Projects/lerobot.git && git -C lerobot checkout d490e47
+mkdir -p "${SO101_WORKSPACE:-$HOME}"/rebot_lerobot && cd "${SO101_WORKSPACE:-$HOME}"/rebot_lerobot && git clone https://github.com/Seeed-Projects/lerobot.git && git -C lerobot checkout d490e47
 ```
 
 ```bash
-cd ~/rebot_lerobot && uv venv --python 3.12 .venv && VIRTUAL_ENV=.venv uv pip install -e "./lerobot[dataset,viz,training,feetech,hardware]"
+cd "${SO101_WORKSPACE:-$HOME}"/rebot_lerobot && uv venv --python 3.12 .venv && VIRTUAL_ENV=.venv uv pip install -e "./lerobot[dataset,viz,training,feetech,hardware]"
 ```
 
 ### 4. The Seeed project
 
-It must be in `~/rebot-arm-dli-isaacsim` (the connector looks for it there). Its robot and scene files are Git LFS
+It goes in your workspace folder (home unless you set `SO101_WORKSPACE`), where the connector looks for it. Its robot and scene files are Git LFS
 files, so `git lfs install` (step 1) must come first.
 
 ```bash
-cd ~ && git clone https://github.com/Seeed-Projects/rebot-arm-dli-isaacsim.git && cd rebot-arm-dli-isaacsim && git checkout 6235773 && git lfs pull
+cd "${SO101_WORKSPACE:-$HOME}" && git clone https://github.com/Seeed-Projects/rebot-arm-dli-isaacsim.git && cd rebot-arm-dli-isaacsim && git checkout 6235773 && git lfs pull
 ```
 
 Check that the LFS files are real files and not small pointer files (the first number should be large):
 
 ```bash
-du -h ~/rebot-arm-dli-isaacsim/assets/so101/*.usd | head -3
+du -h "${SO101_WORKSPACE:-$HOME}"/rebot-arm-dli-isaacsim/assets/so101/*.usd | head -3
 ```
 
 ### 5. This repository
@@ -154,10 +173,10 @@ saving episodes, recording close to 30 frames per second, the VR mode and the vi
 file-name order to a clean checkout of commit 6235773:
 
 ```bash
-for p in "$PWD"/patches/*.patch; do git -C ~/rebot-arm-dli-isaacsim apply "$p" || break; done
+for p in "$PWD"/patches/*.patch; do git -C "${SO101_WORKSPACE:-$HOME}"/rebot-arm-dli-isaacsim apply "$p" || break; done
 ```
 
-If one fails, the Seeed project is not clean: `git -C ~/rebot-arm-dli-isaacsim status` shows what differs.
+If one fails, the Seeed project is not clean: `git -C "${SO101_WORKSPACE:-$HOME}"/rebot-arm-dli-isaacsim status` shows what differs.
 
 ### 7. Connector environment
 
@@ -168,7 +187,13 @@ uv venv --python 3.12 .venv
 ```
 
 ```bash
-VIRTUAL_ENV=.venv uv pip install -e "$HOME/rebot_lerobot/lerobot[kinematics]" "isaaccapture[cloudxr,retargeters-lite]~=1.8.0" pytest usd-core --extra-index-url https://pypi.nvidia.com --prerelease=allow --index-strategy unsafe-best-match
+VIRTUAL_ENV=.venv uv pip install -r requirements.lock.txt --extra-index-url https://pypi.nvidia.com --index-strategy unsafe-best-match
+```
+
+Then add Seeed's LeRobot from your copy (its dependencies are already in the lock file):
+
+```bash
+VIRTUAL_ENV=.venv uv pip install --no-deps -e "${SO101_WORKSPACE:-$HOME}/rebot_lerobot/lerobot"
 ```
 
 Check it (no headset or simulator needed; the tests should all pass):
@@ -180,7 +205,7 @@ Check it (no headset or simulator needed; the tests should all pass):
 ### 8. VR viewpoint scene
 
 VR uses a copy of the sorting scene with a saved starting position behind the robot,
-`~/rebot-arm-dli-isaacsim/scenes/so101_vials_sorting_vr.usd`. Create it after applying the patches, and again
+`scenes/so101_vials_sorting_vr.usd` in the Seeed project. Create it after applying the patches, and again
 whenever the original scene changes (it overwrites the old copy). In `teleop_connector/`:
 
 ```bash
@@ -199,7 +224,16 @@ echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="2833", MODE="0660", GROUP="plugdev", TA
 sudo udevadm control --reload-rules && sudo udevadm trigger
 ```
 
-Turn on **developer mode** in the Meta Horizon phone app (Menu → Devices → your headset → Headset settings →
+Before developer mode can be turned on, Meta requires the following
+([Meta's device setup page](https://developers.meta.com/horizon/documentation/native/android/mobile-device-setup/)):
+
+- you are at least 18 years old;
+- your Meta account belongs to a developer team: create one, or ask a team's admin to add you, on the Meta Horizon
+  Developer Dashboard;
+- the account is verified once, with a mobile number (SMS two-factor) or a payment method (not PayPal), on the
+  [verification page](https://developers.meta.com/vr/manage/verify/).
+
+Then turn on **developer mode** in the Meta Horizon phone app (Menu → Devices → your headset → Headset settings →
 Developer mode); the account must own the headset. Join the headset to a Wi-Fi network, plug the cable in, put the
 headset on and accept **Allow USB debugging** (tick "Always allow"). Check:
 
@@ -237,7 +271,7 @@ A working session shows `CloudXR OOB: active`.
 **2. Isaac Sim**, in a second terminal:
 
 ```bash
-source ~/.cloudxr/run/cloudxr.env && cd ~/rebot-arm-dli-isaacsim && ./run_so101.sh --xr --scene scenes/so101_vials_sorting_vr.usd --no-start-bridge --single-viewport --realtime-renderer --dataset-root datasets/so101_physics_fix
+source ~/.cloudxr/run/cloudxr.env && cd "${SO101_WORKSPACE:-$HOME}"/rebot-arm-dli-isaacsim && ./run_so101.sh --xr --scene scenes/so101_vials_sorting_vr.usd --no-start-bridge --single-viewport --realtime-renderer --dataset-root datasets/so101_physics_fix
 ```
 
 Wait for the arm and the `[teleop:HOLD]` lines, then click **Start XR**. The scene appears in the headset.
@@ -337,7 +371,7 @@ Do not mix them with episodes recorded before the vial physics patch.
 
 | Symptom | Do this |
 |---|---|
-| `adb devices` shows `no permissions` | Check the udev rule (setup step 3), then unplug and replug |
+| `adb devices` shows `no permissions` | Check the udev rule (setup step 9), then unplug and replug |
 | `adb devices` shows `unauthorized` | Put the headset on and accept **Allow USB debugging** |
 | CloudXR cannot start the TURN server, or port 3478 is busy | `sudo systemctl disable --now coturn` |
 | Status: "Headset has no non-loopback network" | Join the headset to any Wi-Fi network |

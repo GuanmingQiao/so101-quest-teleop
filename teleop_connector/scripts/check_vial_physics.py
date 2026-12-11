@@ -17,6 +17,7 @@ stages, enough to run the machine out of RAM.
 import argparse
 import json
 import math
+import os
 import re
 import subprocess
 import sys
@@ -52,7 +53,9 @@ MIN_PLACE_FRACTION = 0.8
 MAX_RACK_PENETRATION_MM = 5.0
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--project", type=Path, default=Path.home() / "rebot-arm-dli-isaacsim")
+# Runs under Isaac Sim's Python, so it reads SO101_WORKSPACE itself instead of importing teleop_connector.paths.
+workspace = Path(os.environ.get("SO101_WORKSPACE") or Path.home()).expanduser()
+parser.add_argument("--project", type=Path, default=workspace / "rebot-arm-dli-isaacsim")
 parser.add_argument("--scene", default="scenes/so101_vials_sorting.usda")
 parser.add_argument("--variants", nargs="+", default=["current"], choices=list(CHANGES))
 parser.add_argument("--tests", nargs="+", default=list(TESTS), choices=TESTS)

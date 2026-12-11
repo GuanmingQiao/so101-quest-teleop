@@ -3,11 +3,15 @@
 Run with the connector venv: .venv/bin/python scripts/make_vr_scene.py
 Overwrites the existing VR copy. Edit TRANSLATE to move the operator's starting position.
 """
+import sys
 from pathlib import Path
 
 from pxr import Gf, Usd, UsdGeom
 
-SCENES = Path.home() / "rebot-arm-dli-isaacsim" / "scenes"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from teleop_connector.paths import seeed_project
+
+SCENES = seeed_project() / "scenes"
 TRANSLATE = (0.0, 0.8, -0.8)  # metres: behind the robot, floor below the table
 ROTATE_Z_DEG = 180.0
 

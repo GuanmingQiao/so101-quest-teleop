@@ -114,6 +114,7 @@ input source ──> device profile ──> intent ──> robot control ──>
 | Loop | `loop.py` | read, step, send at 60 Hz; hold when input is lost |
 | Sink | `sinks.py` | Seeed's UDP message (imports `so101_protocol.py` from the Seeed checkout) |
 | Preflight | `preflight.py` | names anything missing before the connector starts |
+| Locations | `paths.py` | the folder holding the Seeed project and LeRobot (`SO101_WORKSPACE`, default: home) |
 | Configuration | `config/connector.toml` | device, hand, scales, port |
 
 **Current limits and behaviour** (all in `robots/so101.py` unless stated):

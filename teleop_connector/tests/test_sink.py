@@ -6,9 +6,10 @@ from pathlib import Path
 import pytest
 
 from teleop_connector.intents import ArmCommand
-from teleop_connector.sinks import DEFAULT_SEEED_SCRIPTS, SeeedUdpSink
+from teleop_connector.paths import seeed_project
+from teleop_connector.sinks import SeeedUdpSink
 
-pytestmark = pytest.mark.skipif(not (DEFAULT_SEEED_SCRIPTS / "so101_protocol.py").exists(), reason="Seeed checkout not found")
+pytestmark = pytest.mark.skipif(not (seeed_project() / "scripts/so101_protocol.py").exists(), reason="Seeed checkout not found")
 
 
 def receiver():

@@ -7,6 +7,7 @@ import socket
 from pathlib import Path
 
 from .config import Config, ConfigError, resolve
+from .paths import WORKSPACE_VAR, seeed_project
 
 CLOUDXR_PORTS = (48322, 49100)
 
@@ -45,10 +46,11 @@ def check(config: Config, *, env=None, tcp_listening=_tcp_listening, udp_free=_u
         return [f"configuration: {exc}"]
 
     sink = config.sink_options
-    scripts = Path(str(sink.get("scripts_dir", "~/rebot-arm-dli-isaacsim/scripts"))).expanduser()
+    override = sink.get("scripts_dir")
+    scripts = Path(str(override)).expanduser() if override else seeed_project(env) / "scripts"
     if not (scripts / "so101_protocol.py").is_file():
         problems.append(f"Seeed project not found: {scripts / 'so101_protocol.py'} is missing "
-                        "(clone rebot-arm-dli-isaacsim, or set sink_options.scripts_dir)")
+                        f"(clone rebot-arm-dli-isaacsim there, or set {WORKSPACE_VAR} to the folder that holds it)")
 
     if config.robot == "so101":
         from .robots.so101 import So101Settings
@@ -70,7 +72,7 @@ def check(config: Config, *, env=None, tcp_listening=_tcp_listening, udp_free=_u
         for port in CLOUDXR_PORTS:
             if not tcp_listening(port):
                 problems.append(f"CloudXR is not running (nothing listening on TCP {port}): start it with "
-                                "`python -m isaaccapture.cloudxr.service start --accept-eula --host-client`")
+                                "`python -m isaaccapture.cloudxr.service start --accept-eula --setup-oob --usb-local`")
                 break
 
     if sink.get("check_simulator", True) and udp_free(str(sink.get("host", "127.0.0.1")), int(sink.get("port", 5015))):
