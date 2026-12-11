@@ -45,5 +45,5 @@ None. Teleoperation behaviour does not change.
 - SETUP.md and ARCHITECTURE.md.
 - Students' laptops: system packages, NVIDIA driver, a udev rule and a disabled coturn service.
 - Hardware: NVIDIA's stated minimum for Isaac Sim 6.2.0 is 16 GB of GPU memory and 32 GB of RAM. The target of
-  8 GB is **unproven** and must be tested before the installer is built.
+  8 GB has not been tried on 8 GB hardware; the operator chose to proceed on the memory measured so far.
 - Licensing: whether the school may pass the Isaac Sim zip to students is unconfirmed.

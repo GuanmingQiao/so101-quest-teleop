@@ -65,12 +65,23 @@ shows `device`.
 **10. Session launch.** Start runs CloudXR, Isaac Sim and the connector in order, waiting for each to be ready,
 and tells the student when to click **Start XR** and press A twice. Stop waits for any episode save to finish.
 
+**11. Bootstrap with `git clone`.** The student installs git, clones the repository and runs `bash installer.sh`, which
+starts the window with the system Python. The engine stays compatible with that Python (3.10).
+
+**12. Managed folder is `~/so101`.** It is passed on as `SO101_WORKSPACE`.
+
+## Test Plan
+
+On this laptop's current Ubuntu. Remove everything the setup installs except Isaac Sim, including the NVIDIA driver
+and all recorded datasets (operator confirmed deleting them on 2026-12-11). Then run `bash installer.sh` and follow
+only the screen. It passes when all three parts finish and an episode is saved.
+
 ## Risks / Trade-offs
 
-- [8 GB GPU or less RAM than tested cannot run it] → Test first on the students' laptop model. Stop and revisit the
-  hardware plan if it fails.
-- [Driver 595 not offered by Ubuntu's packages, or differs from the tested 580] → Settle the accepted driver range
-  on a clean laptop before writing the driver step.
+- [8 GB GPU is below NVIDIA's minimum and untried on 8 GB hardware] → Accepted by the operator without a further
+  test; VR recording used 4.3 GB on the 12 GB laptop. The installer warns below 8 GB and does not claim support.
+- [NVIDIA lists driver 595; only 580 was tried] → Accept 580 or newer. Offer Ubuntu's `nvidia-driver-580` when it is
+  missing or older.
 - [Secure Boot asks for a password at reboot] → Explain it with a picture before rebooting; check the driver again
   afterwards.
 - [Isaac Capture is a pre-release from NVIDIA's index and may disappear] → Keep the wheels in the download cache.
@@ -82,10 +93,8 @@ and tells the student when to click **Start XR** and press A twice. Stop waits f
 ## Migration Plan
 
 Complete `fix-setup-gaps` first. Add the installer next to SETUP.md, which
-stays as the manual route. Trial it on a freshly installed Ubuntu 22.04 laptop with a non-technical tester before
-class use.
+stays as the manual route. Run the test plan above. Trial it with a non-technical tester before class use.
 
 ## Open Questions
 
-- Which laptop model and how much RAM do students get? Needed for the hardware test.
 - Where the shared download folder or drives come from, pending the licensing answer.
