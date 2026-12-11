@@ -287,3 +287,48 @@ Runs with `--xr` and the VR scene but **Start XR not clicked** (no headset view 
 - Also in the dataset: 2 (641 frames) and 7 (11788) marked unsuccessful; 3 (40) and 4 (383) have constant actions, and 4 is marked successful because the vials were already in the rack. Leave 3 and 4 out of training.
 - 11:36: Isaac Sim reported non-finite joint values once, 17 minutes after the last recording ended.
 - 5.1 (every button, grip, trigger and stick in VR leaves the viewpoint in place): reported passed by the operator; no log kept.
+
+# VR recording frame time (change reduce-vr-recording-frame-time)
+
+## 1.1 Baseline, desktop view on (2026-12-11, RTX 4080 Laptop 12 GB, cable)
+VR session at `--xr-resolution 0.5`, one hand-driven episode (1748 frames, successful), `SO101_REPORT_RATES=1`,
+`nvidia-smi dmon` once a second. Values while recording (69 s), median and 10th to 90th percentile.
+
+| Drawing step | Plain step | Recorded frames/s | Sim speed | GPU load | GPU memory | NVENC | Power |
+|---|---|---|---|---|---|---|---|
+| 22.4 ms (20.3-25.3) | 3.1 ms | 25.7 (20.9-28.9) | 85% (71-97) | 55% (p90 63, max 71) | 4.3 GB | 15% | 83 W of 150 |
+
+- The GPU was not the limit.
+- Three plain steps and one drawing step add up to about 32 ms of the 33 ms budget, yet the simulation ran at 85%:
+  some time is spent in the loop outside `world.step`. So a drawing step under 24 ms is not enough by itself.
+
+## 2.2 Desktop view off in VR: FAIL (2026-12-11)
+- With `--xr --no-desktop-view` and the headset session running, the dataset cameras returned no image on any step:
+  1826 skipped frames, none recorded. Not seen with the view off flat-screen, or in VR mode before Start XR.
+- Cameras warming up is ruled out only for the seconds the recording ran; the cause is not known.
+- Seeed's recorder crashed on a missing image (it checks the size, and `None` has size 1). A fix was tried in the
+  patch and removed with it, so Seeed's check is unchanged.
+- Cause not proven: the renderer logged `invalid input resource for renderVar LdrColorSD` for a dataset camera.
+- Without the headset, view off saved about 2.4 ms per drawing step (17.6 to 15.2, one run each), images unchanged.
+
+## Decision (2026-12-11)
+Not proceeding with either approach: turning the desktop view off breaks recording in VR, and rendering images after
+the session has its own drawbacks (possible image differences, no images until rendered, an extra step). The desktop
+view patch was removed, including its fix for the crash on a missing camera image.
+
+## Headset resolution 0.5, 0.75 and 1.0 (2026-12-11)
+One hand-driven VR recording each, desktop view on, values while recording (medians).
+
+| `--xr-resolution` | Drawing step | Recorded frames/s | Sim speed | GPU load | GPU memory | Recorded for |
+|---|---|---|---|---|---|---|
+| 0.5 | 22.4 ms | 25.7 | 85% | 55% | 4.3 GB | 69 s |
+| 0.75 | 26.3 ms | 23.5 | 78% | 69% (max 91%) | 4.8 GB | 132 s |
+| 1.0 | 29.7 ms | 22.0 | 72% | 78% (max 100%) | 5.2 GB | 40 s |
+
+- 0.75 and 1.0 both cost frame rate, although median GPU load stays below 100%. The default stays 0.5.
+- The headset buffers are 2048x1792 per eye at both settings; the setting changes the GPU load, not the buffer size.
+
+## Outcome (2026-12-11)
+- No code or setting changed. `--xr-resolution` stays at 0.5 (operator's decision).
+- The OpenSpec change `reduce-vr-recording-frame-time` is archived without syncing its spec deltas.
+- Still open: recording in VR at 0.5 runs at about 85% of real time with about 26 frames per second.

@@ -1,5 +1,20 @@
 # Proposal
 
+## Decision: not proceeding (2026-12-11)
+
+Both approaches have drawbacks, so neither change is being made. Do not implement the tasks, and do not sync the spec
+deltas into the main specs. The rest of this change records what was planned.
+
+- **Desktop view off:** with the headset session running, the dataset cameras stopped being drawn and nothing was
+  recorded. Without the headset it saved only about 2.4 ms per drawing step.
+- **State-only recording:** images would be rendered later and could differ from live ones in noise, smearing or
+  timing (not tested); they cannot be checked until rendered; and it adds a processing step after each session.
+
+The patch for the desktop view switch was removed. Measurements are in `DEVLOG.md`.
+
+**Headset resolution** was tried separately: `--xr-resolution` 0.75 and 1.0 both lowered the recorded frame rate, so
+it stays at the default 0.5.
+
 ## Why
 
 While recording in VR a drawn frame takes about 25-35 ms, so the headset gets about 20-30 frames per second and the

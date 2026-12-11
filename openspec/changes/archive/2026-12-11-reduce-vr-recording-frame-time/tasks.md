@@ -1,12 +1,15 @@
 # Tasks
 
+**Stopped (2026-12-11):** see the decision at the top of proposal.md. 1.1 was measured; 2.1 was built and then
+removed; 2.2 failed. The unticked tasks will not be done.
+
 ## 1. Baseline
 
-- [ ] 1.1 In a VR session at `--xr-resolution 0.5`, record at least 60 s with `nvidia-smi dmon -s pum -d 1 -o T` running; log median drawing step, recorded frames/s, GPU load and GPU memory in DEVLOG.md
+- [x] 1.1 In a VR session at `--xr-resolution 0.5`, record at least 60 s with `nvidia-smi dmon -s pum -d 1 -o T` running; log median drawing step, recorded frames/s, GPU load and GPU memory in DEVLOG.md
 
 ## 2. Desktop view off
 
-- [ ] 2.1 Add `--desktop-view` / `--no-desktop-view` as `patches/so101_xr_desktop_view.patch`; verify all patches apply in file-name order to a clean copy of commit 6235773 and flat-screen mode still shows the scene
+- [x] 2.1 Add `--desktop-view` / `--no-desktop-view` as `patches/so101_xr_desktop_view.patch`; verify all patches apply in file-name order to a clean copy of commit 6235773 and flat-screen mode still shows the scene
 - [ ] 2.2 With the headset on, verify the view works with the desktop view off and that S, C and R still act, then switch it on and verify it returns
 - [ ] 2.3 Repeat the measurement of 1.1 with the desktop view off and log both side by side in DEVLOG.md; verify a saved episode's images look as before
 - [ ] 2.4 Document the switch in SETUP.md and ARCHITECTURE.md and verify the documented command runs as written

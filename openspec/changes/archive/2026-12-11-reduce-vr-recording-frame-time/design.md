@@ -1,5 +1,7 @@
 # Design
 
+**Not implemented:** see the decision at the top of proposal.md.
+
 ## Context
 
 - All work is in Seeed's checkout, kept as patches applied in file-name order to commit 6235773.
