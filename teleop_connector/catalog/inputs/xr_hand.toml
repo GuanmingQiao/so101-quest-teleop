@@ -1,0 +1,2 @@
+description = "Hand tracking on the headset (Quest 3, Pico)"
+needs_headset = true

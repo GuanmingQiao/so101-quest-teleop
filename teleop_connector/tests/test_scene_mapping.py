@@ -9,10 +9,9 @@ from scipy.spatial.transform import Rotation as R
 pytest.importorskip("placo")
 pytest.importorskip("lerobot.model.kinematics")
 
-from teleop_connector.intents import ARM_JOINTS
 from teleop_connector.robots.kinematics import LeRobotKinematics
 from teleop_connector.robots.scene_check import load_frames, scene_fk
-from teleop_connector.robots.so101 import SIM_RANGES_DEG, So101Settings
+from teleop_connector.robots.so101 import ARM_JOINTS, SIM_RANGES_DEG, So101Settings
 
 TOL_POSITION_M = 0.0005   # stated tolerance: 0.5 mm
 TOL_ROTATION_DEG = 0.05

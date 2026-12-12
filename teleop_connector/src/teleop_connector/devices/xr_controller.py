@@ -1,18 +1,17 @@
-"""Meta Quest controller device profile (design D3, task 4.1).
+"""XR controller input (Quest 3, Pico and other headsets CloudXR serves).
 
-Isaac Capture does the input work: `ControllersSource` (CloudXR), a rebase of the
-headset frame to the robot base frame, `SO101ClutchRetargeter`,
-`SO101GripperRetargeter` and `DefaultTeleopStateManager`. This module wires them
-and turns their outputs into `EndEffectorIntent`.
+Isaac Capture does the input work: `ControllersSource`, a rebase of the headset frame to the robot
+base frame, `SO101ClutchRetargeter` and `SO101GripperRetargeter`. This module wires them to the
+session state and turns their outputs into `EndEffectorIntent`.
 
-Buttons (right hand; the left hand's A/B are X/Y): A toggles run/pause, B resets,
+Buttons (right controller; the left one's A/B are X/Y): A toggles run/pause, B resets,
 A and B together stop. Grip = clutch, trigger = gripper.
 
 Two ways to run the same nodes:
-- `QuestControllerSource`: the live source (TeleopSession, needs CloudXR and a headset).
-- `QuestChain`: calls the same nodes directly on supplied controller samples. Used by
-  the tests and for replaying recorded samples; needs Isaac Capture but no headset.
-Both produce a `QuestSample`, which `QuestIntentBuilder` turns into an intent.
+- `XrControllerSource`: the live source (TeleopSession, needs CloudXR and a headset).
+- `XrChain`: calls the nodes directly on supplied controller samples. Used by the hand input, by
+  tests and for replaying recorded samples; needs Isaac Capture but no headset.
+Both produce an `XrSample`, which `XrIntentBuilder` turns into an intent.
 
 Isaac Capture is imported inside these classes, never at module import.
 """
@@ -29,6 +28,7 @@ import numpy as np
 
 from ..intents import EndEffectorIntent
 from ..registry import register_device
+from ..session import Session
 
 log = logging.getLogger(__name__)
 
@@ -40,80 +40,74 @@ XR_TO_ROBOT = np.array([[0, 0, -1, 0],
                         [0, 0, 0, 1]], dtype=np.float32)
 
 
-def scale_tilt(quat_xyzw, scale: float) -> tuple[float, ...]:
-    """Multiply the gripper's up/down tilt from horizontal by `scale`, stopping at vertical.
-
-    A wrist cannot bend far enough to point the gripper down at 1:1, and the clutch scales position only.
-    The gripper points along the tool frame's z axis. Heading and twist are left alone. This depends only
-    on the pose itself, so releasing and re-squeezing the clutch cannot make it jump.
-    """
-    from scipy.spatial.transform import Rotation
-
-    q = np.asarray(quat_xyzw, float)
-    if scale == 1.0 or not np.all(np.isfinite(q)) or np.linalg.norm(q) < 1e-6:
-        return tuple(float(v) for v in q)
-    turn = Rotation.from_quat(q)
-    axis = turn.as_matrix()[:, 2]
-    level = np.cross(axis, (0.0, 0.0, 1.0))    # turning about this raises the gripper
-    length = np.linalg.norm(level)
-    if length < 1e-6:                          # already vertical
-        return tuple(float(v) for v in q)
-    tilt = math.asin(max(-1.0, min(1.0, float(axis[2]))))
-    wanted = max(-math.pi / 2, min(math.pi / 2, scale * tilt))
-    out = Rotation.from_rotvec(level / length * (wanted - tilt)) * turn
-    return tuple(float(v) for v in out.as_quat())
-
-
-def anchor_clutch(clutch, measured_matrix, tilt_scale: float = 1.0) -> None:
+def anchor_clutch(clutch, anchor_matrix) -> None:
     """Keep a released clutch's home on the arm's actual pose, so the next squeeze cannot jump.
 
     The clutch takes position from the measured pose but orientation from what it last commanded, which a
-    five-joint arm often could not reach. Call only while not engaged (Isaac Capture supports calling it
-    every such frame). The tilt is stored divided by `tilt_scale`, which `scale_tilt` multiplies back.
+    five-joint arm often could not reach. `anchor_matrix` comes from the robot, which takes its own
+    orientation compensation out. Call only while not engaged (Isaac Capture supports calling it every
+    such frame).
     """
-    home = np.array(measured_matrix, dtype=np.float64)
-    if tilt_scale != 1.0:
-        from scipy.spatial.transform import Rotation
+    clutch.set_home_base_T_ee(np.array(anchor_matrix, dtype=np.float64))
 
-        quat = Rotation.from_matrix(home[:3, :3]).as_quat()
-        home[:3, :3] = Rotation.from_quat(scale_tilt(quat, 1.0 / tilt_scale)).as_matrix()
-    clutch.set_home_base_T_ee(home)
+
+class ControllerButtons:
+    """A and B+A on one controller change the session, by the same rules as Isaac Capture's default
+    state manager: a lost controller stops the session, and held buttons do not count as new presses."""
+
+    def __init__(self) -> None:
+        self._was_present = False
+        self._prev_a = True
+
+    def update(self, session: Session, a: bool, b: bool, present: bool) -> bool:
+        """Returns True when the clutch should forget its latch (controller just lost)."""
+        if not present:
+            lost = self._was_present
+            if lost:
+                session.stop()
+            self._was_present, self._prev_a = False, True
+            return lost
+        self._was_present = True
+        if a and b:
+            session.stop()
+        elif a and not self._prev_a:
+            session.toggle()
+        self._prev_a = a
+        return False
 
 
 @dataclass(frozen=True)
-class QuestSample:
+class XrSample:
     """One frame of Isaac Capture output for the selected controller."""
 
     ee_pose: tuple[float, ...]   # x, y, z, qx, qy, qz, qw in the robot base frame
-    closedness: float            # trigger, 0 open .. 1 closed
+    closedness: float            # trigger or pinch, 0 open .. 1 closed
     engaged: bool                # clutch retargeter: RUNNING and squeeze above threshold
     tracked: bool                # the controller sample exists at all
     grip_valid: bool             # the grip pose is valid
     b_pressed: bool = False
+    a_pressed: bool = False
     state: str | None = None     # "running", "paused", "stopped" when known
 
 
-class QuestIntentBuilder:
+class XrIntentBuilder:
     """Sample to intent: validity, reset edge, and a gripper that follows the trigger
     only while the session is running."""
 
-    def __init__(self, tilt_scale: float = 1.0) -> None:
-        self.tilt_scale = tilt_scale
+    def __init__(self) -> None:
         self._prev_b = False
         self._gripper = 0.0
 
-    def build(self, s: QuestSample) -> EndEffectorIntent:
+    def build(self, s: XrSample, session_reset: bool = False) -> EndEffectorIntent:
         reset = s.b_pressed and not self._prev_b
         self._prev_b = s.b_pressed
-        if reset:
+        if reset or session_reset:
             self._gripper = 0.0
         elif s.state in (None, "running"):
             self._gripper = float(s.closedness)
         pose_ok = all(math.isfinite(v) for v in s.ee_pose)
         valid = s.tracked and s.grip_valid and pose_ok
         pos, quat = tuple(float(v) for v in s.ee_pose[:3]), tuple(float(v) for v in s.ee_pose[3:7])
-        if pose_ok:
-            quat = scale_tilt(quat, self.tilt_scale)
         return EndEffectorIntent(pos, quat, self._gripper, engaged=bool(s.engaged and valid), valid=valid, reset=reset)
 
 
@@ -141,7 +135,7 @@ def _matrix_group(matrix):
     return g
 
 
-class QuestChain:
+class XrChain:
     """The same nodes as the live graph, called directly on supplied samples (no headset)."""
 
     def __init__(self, hand: str, home_pose: np.ndarray, *, position_scale: float = 1.0,
@@ -158,7 +152,7 @@ class QuestChain:
         self.gripper = SO101GripperRetargeter("gripper", input_device=self.key)
         self._rebase = _matrix_group(rebase)
 
-    def process(self, group, state: str = "running", reset: bool = False) -> QuestSample:
+    def process(self, group, state: str = "running", reset: bool = False) -> XrSample:
         """`group`: a controller tensor group (see `_controller_group`) or None for an untracked controller."""
         from isaaccapture.retargeting_engine.interface.execution_events import ExecutionEvents, ExecutionState
         from isaaccapture.retargeting_engine.interface.retargeter_core_types import ComputeContext
@@ -177,23 +171,29 @@ class QuestChain:
         pose = self.clutch({self.key: moved[self.key]}, ctx)["ee_pose"][0]
         closed = self.gripper({self.key: moved[self.key]}, ctx)["gripper_command"][0]
         tracked = group is not None
-        return QuestSample(tuple(float(v) for v in np.asarray(pose)), float(closed), bool(self.clutch.is_engaged),
+        return XrSample(tuple(float(v) for v in np.asarray(pose)), float(closed), bool(self.clutch.is_engaged),
                            tracked, bool(group[I.GRIP_IS_VALID]) if tracked else False,
-                           bool(group[I.SECONDARY_CLICK] > 0.5) if tracked else False, state)
+                           bool(group[I.SECONDARY_CLICK] > 0.5) if tracked else False,
+                           bool(group[I.PRIMARY_CLICK] > 0.5) if tracked else False, state)
 
 
-class QuestControllerSource:
+class XrControllerSource:
     """Live source: CloudXR session, Isaac Capture graph, one sample per `read()`."""
 
-    def __init__(self, hand: str, home_pose, measured_pose: Callable[[], np.ndarray], *, position_scale: float = 1.0,
-                 squeeze_threshold: float = 0.5, tilt_scale: float = 1.0):
-        self.hand, self.home_pose, self.measured_pose = hand, np.asarray(home_pose, np.float64), measured_pose
+    has_clutch = True
+
+    def __init__(self, hand: str, home_pose, anchor_pose: Callable[[], np.ndarray], session: Session, *,
+                 position_scale: float = 1.0, squeeze_threshold: float = 0.5):
+        self.hand, self.home_pose, self.anchor_pose = hand, np.asarray(home_pose, np.float64), anchor_pose
         self.position_scale, self.squeeze_threshold = position_scale, squeeze_threshold
-        self.builder = QuestIntentBuilder(tilt_scale)
-        self.tilt_scale = tilt_scale
-        self._session = None
+        self.session = session
+        self.builder = XrIntentBuilder()
+        self.buttons = ControllerButtons()
+        self._resets_seen = session.resets
+        self._reset_clutch = False
+        self._prev_b = False
+        self._teleop = None
         self._connected = False
-        self._state = None
         path = os.environ.get("TELEOP_SAMPLE_LOG")
         self._log = open(path, "w") if path else None
         if self._log:
@@ -208,53 +208,44 @@ class QuestControllerSource:
         from isaaccapture.retargeting_engine.deviceio_source_nodes import ControllersSource
         from isaaccapture.retargeting_engine.interface import OutputCombiner
         from isaaccapture.retargeting_engine.interface.value_input import ValueInput
-        from isaaccapture.retargeting_engine.tensor_types import ControllerInputIndex as I
         from isaaccapture.retargeting_engine.tensor_types import TransformMatrix
-        from isaaccapture.teleop_session_manager import DefaultTeleopStateManager, create_bool_selector
 
         key = ControllersSource.RIGHT if self.hand == "right" else ControllersSource.LEFT
         controllers = ControllersSource(name="controllers")
         rebase = ValueInput("rebase", TransformMatrix())
         measured = ValueInput("measured_base_T_ee", TransformMatrix())
         moved = controllers.transformed(rebase.output("value"))
-
-        def button(index, name):
-            return create_bool_selector(controllers.output(key), name=name, selector_fn=lambda g, i=index: float(g[i]))
-
-        kill = create_bool_selector(controllers.output(key), name="kill_btn",
-                                    selector_fn=lambda g: float(g[I.PRIMARY_CLICK] > 0.5 and g[I.SECONDARY_CLICK] > 0.5))
-        state = DefaultTeleopStateManager(name="state").connect({
-            "kill_button": kill.output("value"),
-            "run_toggle_button": button(I.PRIMARY_CLICK, "run_toggle").output("value"),
-            "reset_button": button(I.SECONDARY_CLICK, "reset_btn").output("value"),
-        })
         self.clutch = SO101ClutchRetargeter("clutch", home_base_T_ee=self.home_pose, input_device=key,
                                             position_scale=self.position_scale, squeeze_threshold=self.squeeze_threshold)
         clutch = self.clutch.connect({key: moved.output(key),
                                       SO101ClutchRetargeter.MEASURED_BASE_T_EE_INPUT: measured.output("value")})
         gripper = SO101GripperRetargeter("gripper", input_device=key).connect({key: moved.output(key)})
-        pipeline = OutputCombiner({"ee_pose": clutch.output("ee_pose"), "gripper": gripper.output("gripper_command"),
-                                   "controller": controllers.output(key)})
-        return pipeline, state
+        return OutputCombiner({"ee_pose": clutch.output("ee_pose"), "gripper": gripper.output("gripper_command"),
+                               "controller": controllers.output(key)})
 
     def start(self) -> None:
         from isaaccapture.teleop_session_manager import TeleopSession, TeleopSessionConfig
 
-        pipeline, state = self._build_graph()
-        config = TeleopSessionConfig(app_name="so101-quest-connector", pipeline=pipeline, teleop_control_pipeline=state)
-        self._session = TeleopSession(config)
-        self._session.__enter__()
+        config = TeleopSessionConfig(app_name="so101-teleop-connector", pipeline=self._build_graph())
+        self._teleop = TeleopSession(config)
+        self._teleop.__enter__()
         self._connected = True
 
     def read(self) -> EndEffectorIntent | None:
+        from isaaccapture.retargeting_engine.interface.execution_events import ExecutionEvents, ExecutionState
         from isaaccapture.retargeting_engine.tensor_types import ControllerInputIndex as I
 
-        if self._session is None:
+        if self._teleop is None:
             return None
+        session_reset = self.session.resets != self._resets_seen
+        self._resets_seen = self.session.resets
+        state = self.session.state
+        events = ExecutionEvents(reset=session_reset or self._reset_clutch, execution_state=ExecutionState(state))
+        self._reset_clutch = False
         try:
-            result = self._session.step(external_inputs={
+            result = self._teleop.step(execution_events=events, external_inputs={
                 "rebase": {"value": _matrix_group(XR_TO_ROBOT)},
-                "measured_base_T_ee": {"value": _matrix_group(self.measured_pose())},
+                "measured_base_T_ee": {"value": _matrix_group(self.anchor_pose())},
             })
         except Exception:  # CloudXR or the session went away
             log.exception("input session failed")
@@ -262,20 +253,15 @@ class QuestControllerSource:
             return None
         engaged = bool(self.clutch.is_engaged)
         if not engaged:
-            anchor_clutch(self.clutch, self.measured_pose(), self.tilt_scale)
+            anchor_clutch(self.clutch, self.anchor_pose())
         group = result["controller"]
         tracked = not group.is_none
-        state = getattr(self._session, "_last_execution_state", None)
-        name = getattr(state, "value", state)
-        if name != self._state:
-            log.warning("session state: %s -> %s%s", self._state, name,
-                        "  (press A to move on: stopped -> paused -> running)" if name in ("stopped", "paused") else "")
-            self._state = name
-        sample = QuestSample(
-            tuple(float(v) for v in np.asarray(result["ee_pose"][0])), float(result["gripper"][0]),
-            engaged, tracked, bool(group[I.GRIP_IS_VALID]) if tracked else False,
-            bool(group[I.SECONDARY_CLICK] > 0.5) if tracked else False,
-            getattr(state, "value", state))
+        a = bool(group[I.PRIMARY_CLICK] > 0.5) if tracked else False
+        b = bool(group[I.SECONDARY_CLICK] > 0.5) if tracked else False
+        sample = XrSample(tuple(float(v) for v in np.asarray(result["ee_pose"][0])), float(result["gripper"][0]),
+                          engaged, tracked, bool(group[I.GRIP_IS_VALID]) if tracked else False, b, a, state)
+        self._reset_clutch = self.buttons.update(self.session, a, b, tracked) or (b and not self._prev_b)
+        self._prev_b = b
         if self._log is not None:      # TELEOP_SAMPLE_LOG=file.csv: raw controller data for diagnosis
             if tracked:
                 v = [float(x) for x in np.asarray(group[I.GRIP_POSITION])] + [float(x) for x in np.asarray(group[I.GRIP_ORIENTATION])]
@@ -283,12 +269,12 @@ class QuestControllerSource:
             else:
                 v = [float("nan")] * 10
             self._log.write(",".join(f"{x:.5f}" for x in [time.monotonic(), *v, *sample.ee_pose, float(sample.engaged)]) + "\n")
-        return self.builder.build(sample)
+        return self.builder.build(sample, session_reset)
 
     def close(self) -> None:
-        if self._session is not None:
-            self._session.__exit__(None, None, None)
-            self._session = None
+        if self._teleop is not None:
+            self._teleop.__exit__(None, None, None)
+            self._teleop = None
         self._connected = False
         if self._log:
             self._log.close()
@@ -296,14 +282,15 @@ class QuestControllerSource:
 
 
 @dataclass
-class QuestControllerDevice:
-    name: str = "quest_controller"
+class XrControllerDevice:
+    name: str = "xr_controller"
+    kind: str = "end_effector"
+    initial_state: str = "stopped"    # press A twice (or B on the keyboard) to start
 
-    def create_source(self, options: Mapping[str, Any]) -> QuestControllerSource:
-        return QuestControllerSource(options["hand"], options["home_pose"], options["measured_pose"],
-                                     position_scale=float(options.get("position_scale", 1.0)),
-                                     squeeze_threshold=float(options.get("squeeze_threshold", 0.5)),
-                                     tilt_scale=float(options.get("tilt_scale", 1.0)))
+    def create_source(self, options: Mapping[str, Any]) -> XrControllerSource:
+        return XrControllerSource(options["hand"], options["home_pose"], options["anchor_pose"], options["session"],
+                                  position_scale=float(options.get("position_scale", 1.0)),
+                                  squeeze_threshold=float(options.get("squeeze_threshold", 0.5)))
 
 
-register_device(QuestControllerDevice())
+register_device(XrControllerDevice())

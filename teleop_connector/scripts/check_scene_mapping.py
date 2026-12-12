@@ -13,11 +13,10 @@ from pxr import Usd, UsdGeom
 from scipy.spatial.transform import Rotation as R
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from teleop_connector.intents import ARM_JOINTS
 from teleop_connector.paths import seeed_project
 from teleop_connector.robots.kinematics import LeRobotKinematics
 from teleop_connector.robots.scene_check import FRAMES_JSON, scene_fk as _scene_fk
-from teleop_connector.robots.so101 import SIM_RANGES_DEG, So101Settings
+from teleop_connector.robots.so101 import ARM_JOINTS, SIM_RANGES_DEG, So101Settings
 import json
 
 SCENE = seeed_project() / "scenes/so101_vials_sorting.usda"

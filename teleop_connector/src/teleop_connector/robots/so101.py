@@ -1,11 +1,11 @@
 """SO-101 robot profile and control (design D3-D6, tasks 3.1-3.4).
 
 Frames and conventions
-- Intent poses are in the URDF `base_link` frame (metres).
-- The kinematics works in URDF joint degrees. The simulator (Seeed scene) uses its
-  own joint convention: `sim = sign * urdf + offset_deg` per arm joint. Commands
-  leave this module in the simulator convention.
-- Everything about this robot that can differ from another robot is in `So101Settings`.
+- Intent poses are in the URDF `base_link` frame (metres); intent joint angles are URDF degrees.
+- A scene simulator may use its own joint convention: `sim = sign * urdf + offset_deg` per arm
+  joint. Commands leave this module in the simulator convention.
+- Everything that can differ between scenes is in `So101Settings`; a scene file overrides it.
+  The defaults are the Seeed vial scene.
 """
 from __future__ import annotations
 
@@ -17,11 +17,15 @@ from typing import Any, Mapping
 
 import numpy as np
 
-from ..intents import ALL_JOINTS, ARM_JOINTS, ArmCommand, EndEffectorIntent, Intent, JointIntent
+from ..intents import ArmCommand, EndEffectorIntent, Intent, JointIntent
 from ..registry import register_robot
 from .kinematics import Kinematics, pose_matrix, pose_parts
+from .tilt import scale_tilt
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]  # .../teleop_connector
+
+ARM_JOINTS = ("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll")
+ALL_JOINTS = ARM_JOINTS + ("gripper",)
 
 # Seeed's simulator joint ranges in degrees (scripts/so101_protocol.py). A test
 # compares this copy with the checkout's file when it is present.
@@ -57,6 +61,8 @@ class So101Settings:
     max_ee_step_m: float = 0.01        # per control step (0.6 m/s at 60 Hz)
     max_joint_step_deg: float = 4.0    # per control step, 60 Hz
     home_tolerance_deg: float = 0.5
+    # Hand input only: the gripper tilts up/down this many times the hand's tilt (see `tilt`).
+    tilt_scale: float = 1.0
 
 
 class So101Control:
@@ -85,10 +91,11 @@ class So101Control:
         self.ee_limiter = ee_limiter
         self._sign = np.array(self.s.sign)
         self._offset = np.array(self.s.offset_deg)
-        self._home = ArmCommand(tuple(self.s.home_sim_deg) + (self.s.jaw_open_deg,))
+        self._home = ArmCommand(tuple(self.s.home_sim_deg) + (self.s.jaw_open_deg,), ALL_JOINTS)
         self._last = np.array(self._home.joints_deg)
         self._homing = False
         self._await_release = False
+        self._wait_for_release = True
         # Anti-windup (task 5.2): the part of the hand's travel beyond the workspace box. It is subtracted from later targets, so reversing the hand moves the arm at once
         # instead of first "unwinding" the overshoot. The floor is the exception: travel below it is kept, so
         # a hand that pushed past the table and eases back does not lift the arm off what it is gripping.
@@ -114,6 +121,18 @@ class So101Control:
     def measured_matrix(self) -> np.ndarray:
         return self.kin.fk(self.sim_to_urdf(self._last[:5]))
 
+    def anchor_matrix(self) -> np.ndarray:
+        """Where a released clutch re-anchors: the measured pose with the tilt compensation divided
+        out again, since `tilt_scale` multiplies it back on the next command."""
+        T = self.measured_matrix()
+        if self.s.tilt_scale != 1.0:
+            from scipy.spatial.transform import Rotation
+
+            quat = Rotation.from_matrix(T[:3, :3]).as_quat()
+            T = T.copy()
+            T[:3, :3] = Rotation.from_quat(scale_tilt(quat, 1.0 / self.s.tilt_scale)).as_matrix()
+        return T
+
     def measured_pose(self) -> tuple[np.ndarray, np.ndarray]:
         """Position and quaternion (xyzw) of the last *sent* command: feeds the clutch (design D3)."""
         return pose_parts(self.kin.fk(self.sim_to_urdf(self._last[:5])))
@@ -135,7 +154,7 @@ class So101Control:
 
     def _commit(self, target: np.ndarray) -> ArmCommand:
         self._last = self._limit_joints(target)
-        return ArmCommand(tuple(float(v) for v in self._last))
+        return ArmCommand(tuple(float(v) for v in self._last), ALL_JOINTS)
 
     def _jaw(self, closedness: float) -> float:
         c = min(1.0, max(0.0, float(closedness)))
@@ -143,17 +162,19 @@ class So101Control:
 
     # --- control -----------------------------------------------------
     def hold(self) -> ArmCommand:
-        return ArmCommand(tuple(float(v) for v in self._last))
+        return ArmCommand(tuple(float(v) for v in self._last), ALL_JOINTS)
 
-    def reset(self) -> ArmCommand:
+    def reset(self, wait_for_release: bool = True) -> ArmCommand:
         self._homing = True
+        self._wait_for_release = wait_for_release
+        self._await_release = False
         self._was_engaged = False
         return self._homing_step()
 
     def _homing_step(self) -> ArmCommand:
         command = self._commit(np.array(self._home.joints_deg))
         if np.abs(self._last - np.array(self._home.joints_deg)).max() <= self.s.home_tolerance_deg:
-            self._homing, self._await_release = False, True
+            self._homing, self._await_release = False, self._wait_for_release
         return command
 
     def step(self, intent: Intent) -> ArmCommand:
@@ -170,18 +191,27 @@ class So101Control:
         raise TypeError(f"unsupported intent: {type(intent).__name__}")
 
     def _step_joint(self, intent: JointIntent) -> ArmCommand:
-        """No IK: joint limits and the step clamp only (task 3.4)."""
+        """No IK on the way in: the scene's joint convention, then joint range, table and step limits.
+        There is no workspace box here: a leader arm at rest is often outside it."""
         if not intent.engaged:
             return self.hold()
         target = self._last.copy()
         for name, value in intent.joints_deg.items():
-            if name not in ALL_JOINTS:
-                raise KeyError(f"unknown joint {name!r}; known: {', '.join(ALL_JOINTS)}")
+            if name not in ARM_JOINTS:
+                raise KeyError(f"unknown joint {name!r}; known: {', '.join(ARM_JOINTS)}")
             if not math.isfinite(value):
                 return self.hold()
-            target[ALL_JOINTS.index(name)] = value
-        target[5] = self._jaw(intent.gripper) if "gripper" not in intent.joints_deg else target[5]
-        return self._commit(target)
+            i = ARM_JOINTS.index(name)
+            target[i] = self.s.sign[i] * value + self.s.offset_deg[i]
+        if not math.isfinite(intent.gripper):
+            return self.hold()
+        target[5] = self._jaw(intent.gripper)
+        safe = self._above_floor(target)
+        if safe is not target:        # steering along the table: never accept a solution still below it
+            step = self._limit_joints(safe)
+            if self.kin.fk(self.sim_to_urdf(step[:5]))[2, 3] < self.s.workspace_min[2] - 0.004:
+                return self.hold()
+        return self._commit(safe)
 
     def _step_end_effector(self, intent: EndEffectorIntent) -> ArmCommand:
         values = (*intent.position, *intent.orientation, intent.gripper)
@@ -210,12 +240,11 @@ class So101Control:
                 {"ee.x": x, "ee.y": y, "ee.z": z, "ee.wx": 0.0, "ee.wy": 0.0, "ee.wz": 0.0})
             pos = (clipped["ee.x"], clipped["ee.y"], clipped["ee.z"])
             self._aim = np.array(pos, float)
-            solution = self.kin.ik(urdf_now, pose_matrix(pos, intent.orientation))
+            solution = self.kin.ik(urdf_now, pose_matrix(pos, scale_tilt(intent.orientation, self.s.tilt_scale)))
             if not np.all(np.isfinite(solution)):
                 return self.hold()
             target[:5] = self.urdf_to_sim(solution[:5])
             self.debug = {"wanted_z": float(wanted[2]), "pos_z": float(pos[2]), "windup_z": float(self._windup[2])}
-            candidate = self._limit_joints(target)
             return self._commit(self._above_floor(target))
         return self._commit(target)
 
@@ -237,9 +266,17 @@ class So101Control:
 @dataclass
 class So101Profile:
     name: str = "so101"
+    accepts: tuple[str, ...] = ("end_effector", "joint")
 
     def create_control(self, options: Mapping[str, Any]) -> So101Control:
-        settings = options.get("settings") or So101Settings(**{k: v for k, v in options.items() if k != "settings"})
+        settings = options.get("settings")
+        if settings is None:
+            values = {k: v for k, v in options.items() if k not in ("settings", "kinematics")}
+            values = {k: tuple(v) if isinstance(v, list) else v for k, v in values.items()}
+            if "urdf" in values:
+                urdf = Path(values["urdf"]).expanduser()
+                values["urdf"] = urdf if urdf.is_absolute() else PROJECT_ROOT / urdf
+            settings = So101Settings(**values)
         return So101Control(settings, options.get("kinematics"))
 
 

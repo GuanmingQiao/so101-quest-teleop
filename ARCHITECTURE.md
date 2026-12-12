@@ -1,9 +1,28 @@
 # Architecture: how the pieces fit
 
-How a hand movement on a Quest 3 controller becomes a move of the simulated SO-101, how the scene gets back to
-the headset, and where each part lives. Setup is in [SETUP.md](SETUP.md); test results and decisions as they were
+How an input becomes a move of a simulated arm, how the scene gets back to the headset, and where each part lives.
+Setup is in [SETUP.md](SETUP.md); test results and decisions as they were
 made are in [DEVLOG.md](DEVLOG.md); the original design record is
-[the archived OpenSpec design](openspec/changes/archive/2026-12-07-add-isaac-capture-so101-teleop/design.md).
+[the archived OpenSpec design](openspec/changes/archive/2026-12-07-add-isaac-capture-so101-teleop/design.md), and
+the design of the general platform in [generalize-teleop-platform](openspec/changes/generalize-teleop-platform/design.md).
+
+## Two runtimes behind one command
+
+```text
+              teleop run --scene S --input I --view V
+                               |
+          catalogue (teleop_connector/catalog): valid? what does it need?
+                               |
+          +--------------------+---------------------+
+   runtime = isaaclab                        runtime = external
+   CloudXR (Isaac Lab's environment)         CloudXR (connector's environment)
+   [leader-arm plugin]                       [leader-arm plugin]
+   Isaac Lab's teleop script                 the scene's program (Seeed script, or hosts/isaacsim_host.py)
+   (the task has its own pipeline)           teleop_connector: input -> robot -> transport
+```
+
+Isaac Lab tasks already read Isaac Capture, retarget and solve IK, so the connector is not involved. Other Isaac Sim
+scenes get the connector. Sections 1 to 3 follow the Seeed scene with a Quest controller.
 
 ## 1. The whole system
 
@@ -96,26 +115,29 @@ joints ended up, and there are two camera images (front and external). Raw contr
 
 ## 4. The connector
 
-Code: [teleop_connector/src/teleop_connector/](teleop_connector/src/teleop_connector/). One boundary separates the
-parts that know about Isaac Capture from the parts that do not, so everything to its right runs in tests with no
-hardware:
+Code: [teleop_connector/src/teleop_connector/](teleop_connector/src/teleop_connector/). Each layer knows nothing
+about the others, so a new one does not multiply the code:
 
 ```text
-input source ──> device profile ──> intent ──> robot control ──> sink
-(Isaac Capture)  (retargeters)                 (limits, IK,      (Seeed UDP)
-                                                joint mapping)
+input  ──────────> intent ──────────> robot  ──────────> transport
+(Isaac Capture)    (what the human    (limits, IK,       (message format
+                    wants)             joint mapping)     the scene reads)
 ```
 
 | Piece | File | Job |
 |---|---|---|
-| Device profile `quest_controller` | `devices/quest.py` | Isaac Capture graph: controller pose, clutch, gripper, session state; one sample per `read()` |
-| Intents | `intents.py` | `EndEffectorIntent` (pose + gripper) and `JointIntent` (joint angles); both carry `engaged`, `valid`, `reset` |
-| Robot profile `so101` | `robots/so101.py`, `robots/planar_ik.py` | workspace limit, IK, joint limits, frame mapping |
+| Input `xr_controller` | `devices/xr_controller.py` | controller pose, clutch, trigger, buttons |
+| Input `xr_hand` | `devices/xr_hand.py` | tracked hands turned into the same sample as a controller, so clutch and lost-tracking behaviour are shared |
+| Input `so101_leader` | `devices/so101_leader.py` | joint angles from Isaac Capture's leader-arm plugin; watches the serial port, because the plugin repeats old values after an unplug |
+| Intents | `intents.py` | `EndEffectorIntent` (pose in the robot's base frame + gripper closedness) and `JointIntent` (joint angles in the robot model's degrees) |
+| Robot `so101` | `robots/so101.py` | accepts both intents; limits, IK, the scene's joint signs and offsets |
+| Transport `seeed-so101` | `sinks.py` | Seeed's UDP message (imports `so101_protocol.py` from the Seeed checkout) |
+| Session | `session.py` | stopped / paused / running, and the B, P, R keys |
 | Loop | `loop.py` | read, step, send at 60 Hz; hold when input is lost |
-| Sink | `sinks.py` | Seeed's UDP message (imports `so101_protocol.py` from the Seeed checkout) |
-| Preflight | `preflight.py` | names anything missing before the connector starts |
-| Locations | `paths.py` | the folder holding the Seeed project and LeRobot (`SO101_WORKSPACE`, default: home) |
-| Configuration | `config/connector.toml` | device, hand, scales, port |
+| Catalogue | `catalog.py`, `catalog/` | which scenes and inputs exist and which combinations work |
+| Launcher | `cli.py`, `launcher.py` | what to start for a combination; order, readiness, logs, stopping |
+| Prerequisites | `preflight.py` | names anything missing before anything starts |
+| Tuning | `config/connector.toml` | hand, scales, thresholds; scene facts are in the scene files |
 
 **Current limits and behaviour** (all in `robots/so101.py` unless stated):
 
@@ -125,12 +147,13 @@ input source ──> device profile ──> intent ──> robot control ──>
 | Aim-point step | 1 cm per step (0.6 m/s) |
 | Joint step | 4° per step, five arm joints scaled together; the jaw obeys the same step |
 | Hand travel beyond the box | forgotten at the sides and top (reversing moves the arm at once); **kept at the floor**, so after pushing below the table the arm rises only when the hand is back above the limit |
-| Lost input | the arm holds; lost for `tracking_grace_s` (1 s) or longer while the clutch was held, the clutch must be released and squeezed again |
+| Lost input | the arm holds; lost for `tracking_grace_s` (1 s) or longer: with a clutch, release and squeeze again; leader arm, the session pauses |
 | Reset | goes home within the step limits, ignores old input, ignores a still-held clutch until released once |
+| Leader arm (joint input) | joint ranges, joint step and table height apply; the workspace box does not, because an arm at rest is often outside it |
 | Headset space to robot | one fixed matrix: robot x = −headset z, y = −x, z = y; the operator faces a documented direction and recentres |
 
-The state buttons (A run/pause, B reset, A+B stop) belong to Isaac Capture's state manager. No controller button
-records or resets the scene: that is the laptop keys.
+Controller buttons (A run/pause, B reset, A+B stop) and the keys B, P, R drive the same session. No controller button
+records or resets the scene: that is the laptop keys in the Isaac Sim view.
 
 ## 5. Isaac Sim and the Seeed project
 
@@ -164,102 +187,147 @@ actions and states differ from episodes recorded before the patch.
 queued and written by a background process (`dataset_writer_so101.py`, run by the Python in `~/rebot_lerobot/.venv`)
 in LeRobot format at 30 fps. A save takes a while; closing Isaac Sim before `[dataset] Episode saved` loses it.
 
-## 6. Why the Seeed project and not Isaac Lab
+## 6. Isaac Lab, and recording from it
 
-| | Isaac Lab SO-101 task (`IK-Abs`) | Seeed project |
-|---|---|---|
-| What it accepts | the 8-number action | six joint values over UDP |
-| Who solves IK and maps joints | the task, already written by NVIDIA | the connector |
-| Cameras and LeRobot recording | no | yes |
+`teleop` runs Isaac Lab's own `teleop run` / `teleop record` with the task for the chosen input, with CloudXR started
+by us (`ISAACLAB_CXR_SKIP_AUTOLAUNCH=1`) so that the USB cable setup works. Nothing in the Isaac Lab checkout is
+patched. [teleop_isaaclab/](teleop_isaaclab/) registers our own tasks through `--external_callback`: SO-101 stacking
+with a wrist and an external camera, which also records joint positions and targets.
 
-We need camera images saved in LeRobot format to train a vision policy, which the Isaac Lab task does not
-provide. So we write the connector and patch the Seeed project.
+```text
+record (Isaac Lab, HDF5 with images)  ->  unpack (Isaac Lab Python)  ->  build (LeRobot Python)  ->  dataset
+```
+
+The converter (`tools/convert_isaaclab_to_lerobot.py`) writes the same features as Seeed's writer. State is the joint
+position at step t, action is the joint target one step later, both in Seeed's units; the frame rate (20) is read
+from the recording.
+
+The Seeed scene stays outside Isaac Lab because its recording, randomisation and physics fixes depend on it.
 
 ## 7. Where things live
 
 ```text
 so101-quest-teleop/
+├── teleop                        the launcher
 ├── SETUP.md  ARCHITECTURE.md  DEVLOG.md
 ├── openspec/                     plans, specs and the archive of finished changes
+├── teleop_isaaclab/              our Isaac Lab tasks
+├── hosts/                        generic Isaac Sim host, table scene generator
+├── tools/                        leader plugin build, recording converter
 └── teleop_connector/
-    ├── src/teleop_connector/     connector code (section 4)
-    ├── config/connector.toml     tuning
+    ├── src/teleop_connector/     connector and launcher (section 4)
+    ├── catalog/                  scenes/*.toml and inputs/*.toml
+    ├── config/                   connector.toml, cloudxr-standalone.env
     ├── assets/so101/             kinematics-only URDF and scene frame data
     ├── patches/                  changes to the Seeed project (section 5)
     ├── scripts/                  checks, make_vr_scene.py, check_vial_physics.py
     ├── tests/                    unit tests (no hardware)
-    ├── start_connector.sh        loads the CloudXR environment and starts the connector
     └── requirements.lock.txt     pinned connector packages
 ```
 
-## 8. Adding a device or a robot
+## 8. Adding a scene, an input or a robot
 
-| To add | Work |
+### A scene
+
+An Isaac Lab task with a teleop pipeline needs one file, `catalog/scenes/<name>.toml`:
+
+```toml
+description = "What it is"
+runtime = "isaaclab"
+args = ["physics=isaacsim_physx"]
+verified = []
+
+[tasks]                       # input -> Isaac Lab task. List an input only if the pipeline moves the robot with it
+xr_controller = "IsaacContrib-..."
+```
+
+Read the task's pipeline first: some tasks read both controllers and hands but take the arm's pose from only one.
+
+For an Isaac Sim scene with an SO-101, copy `catalog/scenes/so101-table.toml` and change the `--scene` path in its
+commands and in `needs`, and the arm's placement in `[robot_options]`: if the arm in your scene stands somewhere else
+than in the table scene, move `base_position_world` by the same amount (and `base_yaw_deg` by the same turn). The host takes `--robot-prim` and `--joints` for other arm
+models, and its `--view-anchor` prim is where a headset view starts. The host does no recording, randomisation or
+task logic.
+
+Messages to the host are JSON over UDP with `joint_positions`: six angles in radians, in the order of `--joints`.
+It applies the newest and holds when they stop.
+
+Add `"input:view"` to `verified` only after a hardware run recorded in `DEVLOG.md`.
+
+### Inputs
+
+| Input | Status |
 |---|---|
-| Other hand, scale, squeeze threshold | `config/connector.toml` only |
-| XR hands, pedals | new device profile using Isaac Capture sources and retargeters |
-| Leader arm | new device profile producing `JointIntent` |
-| Hardware Isaac Capture does not support | an Isaac Capture plugin (C++), then a device profile |
-| Another robot | new robot profile, and a new sink if the target differs |
+| XR controllers (Quest 3) | supported; run on hardware before the move to Isaac Capture 1.7.135 |
+| XR controllers (Pico) | supported by the same code; not run on hardware |
+| Hand tracking (Quest 3, Pico) | supported; not run on hardware |
+| SO-101 leader arm | supported; run only with the plugin's synthetic arm |
+| Other Isaac Capture devices (gamepad, pedals, Manus gloves, OAK-D, exoskeletons, ...) | not supported |
 
-**A new device**
+To add one:
 
-1. Create `src/teleop_connector/devices/<name>.py` with a **source** and a **profile**, and register it:
+1. Create `src/teleop_connector/devices/<name>.py` with a **source** and a **device profile**, and register it. Every
+   module in `devices/` is loaded automatically; no existing code changes.
 
 ```python
+from dataclasses import dataclass
+
 from ..intents import JointIntent
 from ..registry import register_device
 
 
 class MySource:
+    has_clutch = False             # True if the operator holds something to move the arm
     connected = False
 
     def start(self):
-        self.connected = True          # open the hardware here
+        self.connected = True      # open the device here; import hardware libraries inside methods
 
     def read(self):
-        # newest sample, or None when there is nothing usable
-        return JointIntent({"shoulder_pan": 10.0}, gripper=0.0, engaged=True)
+        # the newest sample, or None when there is nothing usable. Never block: the loop runs at 60 Hz.
+        return JointIntent({"shoulder_pan": 10.0}, gripper=0.0)
 
     def close(self):
         self.connected = False
 
 
+@dataclass
 class MyDevice:
-    name = "my_device"
+    name: str = "my_device"
+    kind: str = "joint"            # or "end_effector"
+    initial_state: str = "paused"  # "running" only if the input has its own clutch
 
-    def create_source(self, options):  # options: [device_options] plus "hand"
+    def create_source(self, options):
+        # options: [inputs.my_device] from connector.toml, plus hand, session, home_pose, anchor_pose
         return MySource()
 
 
 register_device(MyDevice())
 ```
 
-2. Add the module to the import line in `load_builtin_profiles()` in `registry.py`. That is the only edit to
-   existing code.
-3. Set `device = "my_device"` in the configuration.
-4. Import hardware libraries inside methods, not at the top, so tests run without them.
+2. Describe it in `catalog/inputs/my_device.toml` (`description`, `needs_headset`; optionally `needs_cloudxr`,
+   `needs_port`, `plugin`).
 
-Rules for `read()`: never block (the loop runs at 60 Hz); return None or `valid=False` when untracked. The loop
-then holds the arm and requires `engaged` to go False once before moving again. An end-effector device also gets
-`home_pose` (4x4) and the `measured_pose` function in its options; use them so that engaging does not jump (see
-`devices/quest.py`). `devices/simulated.py` is a complete example of both intent kinds.
+`devices/simulated.py` is a complete example of both intent kinds. An end-effector device should use `home_pose` and
+`anchor_pose` so that engaging does not jump; `devices/xr_hand.py` shows how to reuse the controller's clutch.
 
-**A new robot**
+### A robot
 
-1. Create `src/teleop_connector/robots/<name>.py` with a **control** (`step`, `hold`, `reset`, `home`,
-   `home_matrix`, `measured_matrix`; see `interfaces.py`) and a profile with `name` and `create_control(options)`.
-   Register it with `register_robot` and add it to `load_builtin_profiles()`.
-2. It must keep every command inside joint ranges, a workspace above the table, and a maximum step.
-3. Robot-specific data: model file, joint names, signs and offsets, base frame, home, bounds. Check the frame
-   mapping against the scene as `scripts/check_scene_mapping.py` does for the SO-101.
-4. `robots/planar_ik.py` suits an arm with a base turn, three joints in one vertical plane and a wrist roll. Other
+1. Create `src/teleop_connector/robots/<name>.py` with a **control** (`home`, `step`, `hold`, `reset`, `home_matrix`,
+   `anchor_matrix`; see `interfaces.py`) and a **profile** (`name`, `accepts`, `create_control(options)`), registered
+   with `register_robot`. It may have any number of joints: `ArmCommand` carries their names.
+2. `step(intent)` must return the held command when `intent.engaged` or `intent.valid` is False. The loop does not do
+   this for you: it is how a paused session and a released clutch reach the robot. The one exception is a reset:
+   `reset()` starts going home, and later `step` calls carry on whether or not anything is engaged.
+3. It must keep every command inside joint ranges, a workspace above the table, and a maximum step.
+4. Add a **transport** with `register_transport` for what its scene reads (`sinks.py` has Seeed's).
+5. Robot data: model file, joint names, signs and offsets, base frame, home, bounds. Check the frame mapping against
+   the scene as `scripts/check_scene_mapping.py` does for the SO-101.
+6. `robots/planar_ik.py` suits an arm with a base turn, three joints in one vertical plane and a wrist roll. Other
    shapes need their own solver with the same `fk` / `ik` methods.
-5. `ArmCommand` currently holds six joints with the SO-101 names. A robot with a different joint count needs that
-   type generalised, and a sink for its target (`sinks.py`; `main.py` creates the Seeed sink).
 
-Check without hardware (in `teleop_connector/`): `.venv/bin/python -m pytest -q`. `tests/test_loop.py` shows how
-to run the loop with a recording sink instead of the simulator.
+Check without hardware (in `teleop_connector/`): `.venv/bin/python -m pytest -q`. `tests/test_session.py` shows a
+robot with two joints driven through the loop.
 
 ## Sources
 

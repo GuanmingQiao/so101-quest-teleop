@@ -1,0 +1,7 @@
+description = "Isaac Lab pick and place (Fourier GR1T2)"
+runtime = "isaaclab"
+args = ["physics=isaacsim_physx"]
+verified = []
+
+[tasks]
+xr_hand = "IsaacContrib-PickPlace-GR1T2-Abs"

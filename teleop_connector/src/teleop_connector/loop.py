@@ -8,8 +8,10 @@ Behaviour required by the spec:
   must be released and engaged again before the arm moves (the operator's hand may be
   somewhere else). Shorter dropouts carry on by themselves; the device's clutch
   re-latches on recovery, so the arm does not jump.
+- A source without a clutch (a leader arm) lost for that long pauses the session instead; the
+  operator starts it again.
 - A source that disconnects is reported once; the arm holds.
-- Reset goes home within the robot's step limits.
+- Reset (device button or session) goes home within the robot's step limits.
 """
 from __future__ import annotations
 
@@ -21,17 +23,25 @@ from typing import Callable
 
 from .interfaces import InputSource, RobotControl, Sink
 from .intents import ArmCommand
+from .session import Session
 
 log = logging.getLogger(__name__)
 
 
 class Controller:
     def __init__(self, source: InputSource, robot: RobotControl, sink: Sink, report: Callable[[str], None] | None = None,
-                 status_every: int = 0, grace_s: float = 0.0, clock: Callable[[], float] = time.monotonic):
+                 status_every: int = 0, grace_s: float = 0.0, clock: Callable[[], float] = time.monotonic,
+                 session: Session | None = None, poll: Callable[[], None] = lambda: None):
+        """`session`: the shared run state (running when not given). `poll`: called first in
+        every tick, to read the keyboard."""
         self.source = source
         self.robot = robot
         self.sink = sink
         self.report = report or (lambda message: log.warning(message))
+        self.session = session or Session("running", report=self._say)
+        self.poll = poll
+        self._seen_resets = self.session.resets
+        self.has_clutch = getattr(source, "has_clutch", True)
         self.last: ArmCommand = robot.home
         self.events: list[str] = []
         self._engaged_last = False
@@ -45,13 +55,15 @@ class Controller:
         path = os.environ.get("TELEOP_COMMAND_LOG")   # per-tick log for diagnosis
         self._cmd_log = open(path, "w") if path else None
         if self._cmd_log:
-            self._cmd_log.write("t,engaged,usable,j0,j1,j2,j3,j4,j5,tip_z,tip_x,wanted_z,pos_z,windup_z\n")
+            joints = ",".join(robot.home.names)
+            self._cmd_log.write(f"t,engaged,usable,{joints},tip_z,tip_x,wanted_z,pos_z,windup_z\n")
 
     def _say(self, message: str) -> None:
         self.events.append(message)
         self.report(message)
 
     def tick(self) -> ArmCommand:
+        self.poll()
         connected = self.source.connected
         if not connected and self._connected_reported:
             self._say("input device disconnected: holding the arm's position")
@@ -65,30 +77,40 @@ class Controller:
             self._say("input recovered" if usable else "input lost or invalid: holding the arm's position")
         self._input_ok = usable if connected else self._input_ok
 
+        reset = self.session.resets != self._seen_resets or bool(usable and intent.reset)
+        self._seen_resets = self.session.resets
+        engaged = False
         if not usable:
             if self._engaged_last:
                 self._lost_at = self.clock()
             self._engaged_last = False
-            command, engaged = self.robot.hold(), False
-        else:
-            if self._lost_at is not None:
-                if self.clock() - self._lost_at >= self.grace_s:
-                    self._need_release = True       # the hand may have moved while we could not see it
-                    if intent.engaged:
-                        self._say("tracking was lost too long: release the grip and squeeze again")
+            if self._lost_at is not None and not self.has_clutch and self.clock() - self._lost_at >= self.grace_s:
                 self._lost_at = None
+                if self.session.running:
+                    self.session.pause()
+                    self._say("input lost: paused. Start again when it is back (B)")
+        elif self._lost_at is not None:
+            if self.has_clutch and self.clock() - self._lost_at >= self.grace_s:
+                self._need_release = True       # the hand may have moved while we could not see it
+                if intent.engaged:
+                    self._say("tracking was lost too long: release the grip and squeeze again")
+            self._lost_at = None
+        if reset:
+            self._say("reset: returning to the home pose")
+            command = self.robot.reset(wait_for_release=self.has_clutch)
+            self._engaged_last = False
+        elif not usable:
+            command = self.robot.hold()
+        else:
             if self._need_release:
                 if intent.engaged:
                     intent = dataclasses.replace(intent, engaged=False)
                 else:
                     self._need_release = False
-            if intent.reset:
-                self._say("reset: returning to the home pose")
-                command = self.robot.reset()
-            else:
-                command = self.robot.step(intent)
-            engaged = intent.engaged and not intent.reset
-            self._engaged_last = engaged
+            if not self.session.running:
+                intent = dataclasses.replace(intent, engaged=False)
+            command = self.robot.step(intent)
+            engaged = self._engaged_last = intent.engaged
         self.last = command
         self.sink.send(command, engaged=engaged)
         self._ticks += 1

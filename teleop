@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# The launcher: ./teleop list | check | run | record | convert. See SETUP.md.
+set -euo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+python="$here/teleop_connector/.venv/bin/python"
+[ -x "$python" ] || { echo "connector environment missing: see SETUP.md, 'Connector environment'" >&2; exit 1; }
+export PYTHONPATH="$here/teleop_connector/src${PYTHONPATH:+:$PYTHONPATH}"
+exec "$python" -m teleop_connector.cli "$@"

@@ -332,3 +332,45 @@ One hand-driven VR recording each, desktop view on, values while recording (medi
 - No code or setting changed. `--xr-resolution` stays at 0.5 (operator's decision).
 - The OpenSpec change `reduce-vr-recording-frame-time` is archived without syncing its spec deltas.
 - Still open: recording in VR at 0.5 runs at about 85% of real time with about 26 frames per second.
+
+## General platform: built and checked without hardware (2026-12-11)
+
+OpenSpec change `generalize-teleop-platform`. No headset and no leader arm were available, so **nothing below is
+marked verified in the catalogue**.
+
+Changes to the plan, with reasons:
+
+- Isaac Lab is `release/3.1.0` (commit 04160522), not v3.0.0: it pins Isaac Capture 1.7.135, so the machine can run
+  one version. It is a release branch, not a tag, and marks Kit XR deprecated (`--xr` still works).
+- One Isaac Capture version everywhere (1.7.135), so one plugin build and one CloudXR install folder.
+- Hand tracking needs no palm angle setting: the clutch only uses how the rotation changes.
+- The leader-arm plugin keeps publishing the last values after an unplug and does not reconnect, so the input also
+  watches the serial port.
+- The table scene references the Seeed arm model already on disk, not NVIDIA's.
+- The converter runs in two steps (Isaac Lab's Python reads HDF5, LeRobot's writes), so no package is added to either.
+
+Checked on this laptop:
+
+| Check | Result |
+|---|---|
+| Connector environment moved in place to Isaac Capture 1.7.135 | `uv pip check` clean; 135 tests pass |
+| Controller and hand sessions on 1.7.135, CloudXR running headless | both start and step; all samples invalid, as with no headset |
+| Leader path end to end: `launcher` with CloudXR headless, plugin (synthetic arm), table scene headless, connector; B pressed | all started in order and stopped; the arm held while paused and moved after B |
+| Generic host: a fixed pose sent over UDP | joints within 0.6° of the command; held when commands stopped |
+| Table scene with the arm moved 10 cm, scripted input through connector and generic host | arm moved; host joints within 0.6° of the connector's |
+| Extending, following only `ARCHITECTURE.md` | a throwaway input and two-joint robot ran. It first moved while paused: the document did not say `step` must hold when not engaged. Fixed and rerun |
+| Leader plugin | builds from tag v1.7.135 with `tools/build_so101_plugin.sh` (no X11 headers or patchelf installed) |
+| Isaac Lab tasks named in the catalogue, and our two camera tasks | exist and their configurations build without starting Isaac Sim; 20 Hz |
+| Converter on a made-up HDF5 recording | LeRobot dataset with Seeed's feature names and 640x480 images; second recording appended; other frame rate refused |
+
+Not checked:
+
+- a fresh connector environment installed from the lock file (it needs the package downloaded again);
+- anything with a headset: view, cable setup through `teleop`, controller directions on 1.7.135, hands, Pico;
+- anything with the real leader arm: calibration, joint directions and zeros, unplugging;
+- Isaac Lab running at all (its licence has not been accepted), so also camera poses, frame rate and GPU memory with
+  cameras;
+- the Seeed scene started through `teleop`, including waiting for a real episode save.
+
+The earlier headset results above were measured with Isaac Capture 1.8.174a1. The old lock file is the previous
+commit's `requirements.lock.txt`.

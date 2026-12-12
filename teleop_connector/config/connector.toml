@@ -1,20 +1,18 @@
-# Connector configuration. Names are looked up in the profile registry.
-device = "quest_controller"    # or "simulated" (no headset)
-hand = "right"                 # "left" or "right": only this controller moves the arm
-robot = "so101"
+# Tuning values for the connector. What to run (scene, input, view) is chosen with `teleop`.
+hand = "right"                 # "left" or "right": only this controller or hand moves the arm
 loop_hz = 60.0
-tracking_grace_s = 1.0         # tracking lost for less than this: the arm carries on without a re-squeeze
+tracking_grace_s = 1.0         # input lost for less than this: the arm carries on by itself
 
-[device_options]
+[inputs.xr_controller]
 position_scale = 2.0           # robot moves 2x the hand distance; try 1.5 to 3.0
 squeeze_threshold = 0.5
-tilt_scale = 2.0               # gripper tilts up/down 2x the controller; 1.0 = same as the hand
 
-[robot_options]
+[inputs.xr_hand]
+position_scale = 2.0
+pinch_on_m = 0.02              # other hand: thumb and index closer than this holds the clutch
+pinch_off_m = 0.035            # ... and farther than this releases it
+gripper_closed_m = 0.02        # driving hand: thumb-index distance for a closed gripper
+gripper_open_m = 0.08          # ... and for an open one
 
-[sink_options]
-host = "127.0.0.1"
-port = 5015
-# The Seeed checkout is found in $SO101_WORKSPACE, or the home folder. Set this only to use another one:
-# scripts_dir = "~/rebot-arm-dli-isaacsim/scripts"
-check_simulator = true         # refuse to start unless Isaac Sim is listening on the port
+[robots.so101]
+tilt_scale = 2.0               # gripper tilts up/down 2x the hand; 1.0 = same as the hand

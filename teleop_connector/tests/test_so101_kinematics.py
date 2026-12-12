@@ -5,9 +5,8 @@ import pytest
 pytest.importorskip("placo")
 pytest.importorskip("lerobot.model.kinematics")
 
-from teleop_connector.intents import ARM_JOINTS
 from teleop_connector.robots.kinematics import LeRobotKinematics, pose_matrix
-from teleop_connector.robots.so101 import So101Settings
+from teleop_connector.robots.so101 import ARM_JOINTS, So101Settings
 
 POSITION_TOL_M = 0.002   # stated tolerance: 2 mm for a target within reach of the seed
 ROLL_TOL_DEG = 2.5

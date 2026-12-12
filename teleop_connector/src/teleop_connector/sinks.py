@@ -1,9 +1,19 @@
-"""Sinks that need no network. The Seeed UDP sink is added in task 4.2."""
+"""Transports: how commands reach a scene host. Each registers under a name scene files use."""
 from __future__ import annotations
 
+import importlib.util
+import math
+import socket
+import sys
+import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from .intents import ArmCommand
+from .paths import seeed_project
+from .registry import register_transport
+
+SEEED_JOINTS = ("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper")
 
 
 @dataclass
@@ -21,16 +31,6 @@ class RecordingSink:
     def close(self) -> None:
         self.closed = True
 
-
-import importlib.util
-import math
-import socket
-import sys
-import time
-from pathlib import Path
-
-from .intents import ALL_JOINTS
-from .paths import seeed_project
 
 def load_protocol(scripts_dir: str | Path | None = None):
     """Import Seeed's `so101_protocol.py` from the checkout (design D7).
@@ -68,7 +68,10 @@ class SeeedUdpSink:
 
     def payload(self, command: ArmCommand) -> dict:
         p = self.protocol
-        action = {f"{joint}.pos": p.rad_to_raw(joint, math.radians(deg)) for joint, deg in zip(ALL_JOINTS, command.joints_deg)}
+        values = command.as_dict()
+        if set(values) != set(SEEED_JOINTS):
+            raise ValueError(f"the Seeed protocol carries SO-101 joints only, got: {', '.join(command.names)}")
+        action = {f"{joint}.pos": p.rad_to_raw(joint, math.radians(values[joint])) for joint in SEEED_JOINTS}
         self._sequence += 1
         payload = p.leader_action_to_payload(action, sequence=self._sequence, timestamp=self._clock())
         payload["source"] = self.SOURCE
@@ -79,3 +82,6 @@ class SeeedUdpSink:
 
     def close(self) -> None:
         self._socket.close()
+
+
+register_transport("seeed-so101", SeeedUdpSink)

@@ -1,0 +1,6 @@
+# Session logs and raw Isaac Lab recordings
+/logs/
+/recordings/
+__pycache__/
+*.egg-info/
+/hosts/scenes/

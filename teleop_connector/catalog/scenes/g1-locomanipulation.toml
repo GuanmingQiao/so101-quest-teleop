@@ -1,0 +1,7 @@
+description = "Isaac Lab pick and place while walking (Unitree G1)"
+runtime = "isaaclab"
+args = ["physics=isaacsim_physx"]
+verified = []
+
+[tasks]
+xr_controller = "IsaacContrib-PickPlace-Locomanipulation-G1-Abs"

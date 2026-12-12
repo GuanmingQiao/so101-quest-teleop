@@ -1,19 +1,19 @@
-"""Task 4.1: Quest controller profile, replayed through the real Isaac Capture nodes (no headset)."""
+"""XR controller input, replayed through the real Isaac Capture nodes (no headset)."""
 import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation as R
 
 pytest.importorskip("isaaccapture")
 
-from teleop_connector.devices.quest import QuestChain, QuestIntentBuilder, _controller_group
+from teleop_connector.devices.xr_controller import XrChain, XrIntentBuilder, _controller_group, anchor_clutch
 
 HOME = np.eye(4)
 HOME[:3, 3] = [0.30, 0.0, 0.20]
 
 
 def session(hand="right", scale=1.0):
-    chain = QuestChain(hand, HOME, position_scale=scale)
-    builder = QuestIntentBuilder()
+    chain = XrChain(hand, HOME, position_scale=scale)
+    builder = XrIntentBuilder()
 
     def step(pos=(0.0, 1.2, 0.0), quat=(0, 0, 0, 1), squeeze=0.0, trigger=0.0, b=0.0, state="running", valid=True, tracked=True, reset=False):
         group = _controller_group(pos, quat, squeeze=squeeze, trigger=trigger, b=b, valid=valid) if tracked else None
@@ -98,25 +98,25 @@ def test_untracked_or_invalid_controller_gives_invalid_intent():
 
 
 def test_left_hand_selected_ignores_right_controller():
-    left = QuestChain("left", HOME)
+    left = XrChain("left", HOME)
     sample = left.process(_controller_group((0, 1.2, 0), (0, 0, 0, 1), squeeze=0.9), state="running")
     assert sample.engaged                      # the supplied sample is read as the left controller
     # a right-hand source never reads a controller supplied only under the left key
-    right = QuestChain("right", HOME)
+    right = XrChain("right", HOME)
     assert right.key != left.key
 
 
 def test_registered_under_its_name():
     from teleop_connector import registry
     registry.load_builtin_profiles()
-    assert "quest_controller" in registry.DEVICES
+    assert "xr_controller" in registry.DEVICES
 
 
 def test_tilt_scale_doubles_up_down_tilt_only_and_stops_at_vertical():
     import numpy as np
     from scipy.spatial.transform import Rotation
 
-    from teleop_connector.devices.quest import scale_tilt
+    from teleop_connector.robots.tilt import scale_tilt
 
     level = Rotation.from_euler("y", 90, degrees=True)          # gripper (tool z) pointing forward
 
@@ -135,18 +135,17 @@ def test_squeezing_after_an_unreachable_tilt_does_not_move_the_arm():
     import numpy as np
     from scipy.spatial.transform import Rotation
 
-    from teleop_connector.devices.quest import QuestIntentBuilder, anchor_clutch
-    from teleop_connector.robots.so101 import So101Control
+    from teleop_connector.robots.so101 import So101Control, So101Settings
 
-    control = So101Control()
-    chain = QuestChain("right", control.home_matrix())
-    builder = QuestIntentBuilder(tilt_scale=2.0)
+    control = So101Control(So101Settings(tilt_scale=2.0))
+    chain = XrChain("right", control.home_matrix())
+    builder = XrIntentBuilder()
 
     def frame(pos, pitch_deg, squeeze):
         quat = Rotation.from_euler("x", pitch_deg, degrees=True).as_quat()     # headset x: tilt
         sample = chain.process(_controller_group(pos, quat, squeeze=squeeze))
         if not chain.clutch.is_engaged:
-            anchor_clutch(chain.clutch, control.measured_matrix(), 2.0)
+            anchor_clutch(chain.clutch, control.anchor_matrix())
         return control.step(builder.build(sample))
 
     frame((0.0, 1.0, 0.0), 0, 1.0)

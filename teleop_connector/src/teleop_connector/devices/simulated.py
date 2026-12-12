@@ -21,7 +21,8 @@ class SimulatedSource:
     'no usable sample'. After the script ends, `read()` returns None and
     `connected` becomes False (like a headset that went away)."""
 
-    def __init__(self, script: Iterable[Intent | None]):
+    def __init__(self, script: Iterable[Intent | None], has_clutch: bool = True):
+        self.has_clutch = has_clutch
         self._script = deque(script)
         self._started = False
 
@@ -66,6 +67,8 @@ _DIRECTIONS = {"right": (0.0, 1.0, 0.0), "left": (0.0, -1.0, 0.0)}
 @dataclass
 class SimulatedDevice:
     name: str = "simulated"
+    kind: str = "end_effector"        # options["kind"] = "joint" switches the script
+    initial_state: str = "running"
 
     def create_source(self, options: Mapping[str, Any]) -> SimulatedSource:
         hand = options.get("hand", "right")
@@ -75,7 +78,7 @@ class SimulatedDevice:
         steps = int(options.get("steps", 20))
         if kind == "joint":
             sign = 1.0 if hand == "right" else -1.0
-            return SimulatedSource(joint_ramp("shoulder_pan", 0.0, sign * 20.0, steps))
+            return SimulatedSource(joint_ramp("shoulder_pan", 0.0, sign * 20.0, steps), has_clutch=False)
         origin = tuple(options.get("origin", (0.2, 0.0, 0.1)))
         return SimulatedSource(end_effector_line(origin, _DIRECTIONS[hand], steps))
 

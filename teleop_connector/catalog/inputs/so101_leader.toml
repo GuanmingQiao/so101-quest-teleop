@@ -1,0 +1,4 @@
+description = "SO-101 leader arm"
+needs_headset = false
+plugin = "so101_leader"
+needs_port = true

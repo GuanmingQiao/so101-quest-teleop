@@ -1,0 +1,14 @@
+description = "Isaac Lab cube stacking (SO-101)"
+runtime = "isaaclab"
+args = ["physics=isaacsim_physx"]
+verified = []
+callback = "teleop_isaaclab.register"
+step_hz = 20                 # 0.01 s physics, decimation 5; a recording plays back at this rate
+
+[tasks]
+xr_controller = "IsaacContrib-Stack-Cube-SO101-IK-Abs-v0"
+so101_leader = "IsaacContrib-Stack-Cube-SO101-Joint-Teleop-v0"
+
+[record_tasks]
+xr_controller = "Teleop-Stack-Cube-SO101-IK-Abs-Cameras-v0"
+so101_leader = "Teleop-Stack-Cube-SO101-Joint-Teleop-Cameras-v0"

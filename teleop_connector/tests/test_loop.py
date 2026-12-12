@@ -3,6 +3,7 @@ import pytest
 from teleop_connector.devices.simulated import SimulatedSource, end_effector_line, joint_ramp
 from teleop_connector.intents import ArmCommand, EndEffectorIntent, JointIntent
 from teleop_connector.loop import Controller
+from teleop_connector.robots.so101 import ALL_JOINTS
 from teleop_connector.sinks import RecordingSink
 
 
@@ -98,7 +99,7 @@ def test_run_forever_sends_at_the_requested_rate():
         def now(self): return self.t
         def sleep(self, d): self.t += d
     class Robot:
-        home = ArmCommand((0, 0, 0, 0, 0, 70.0))
+        home = ArmCommand((0, 0, 0, 0, 0, 70.0), ALL_JOINTS)
         def hold(self): return self.home
     clock, stops = Clock(), []
     sink = RecordingSink()

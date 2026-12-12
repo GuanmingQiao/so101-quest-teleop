@@ -3,8 +3,8 @@ Real LeRobot kinematics and limiter are used for the limit tests."""
 import numpy as np
 import pytest
 
-from teleop_connector.intents import ARM_JOINTS, EndEffectorIntent, JointIntent
-from teleop_connector.robots.so101 import SIM_RANGES_DEG, So101Control, So101Settings
+from teleop_connector.intents import EndEffectorIntent, JointIntent
+from teleop_connector.robots.so101 import ARM_JOINTS, SIM_RANGES_DEG, So101Control, So101Settings
 
 
 @pytest.fixture(scope="module")
@@ -71,11 +71,17 @@ def test_unreachable_pose_moves_nearby_without_joint_flips(real):
 
 
 # ---- Task 3.4: joint intents go through no inverse kinematics --------------------------
-class ExplodingKinematics:
-    def fk(self, joints_deg):
-        raise AssertionError("FK/IK must not be used for a JointIntent")
+class NoSolver:
+    """Inverse kinematics must not run for a joint intent. Forward kinematics checks the table;
+    this stand-in always says the tip is well above it."""
 
-    ik = fk
+    def fk(self, joints_deg):
+        pose = np.eye(4)
+        pose[2, 3] = 0.2
+        return pose
+
+    def ik(self, joints_deg, pose):
+        raise AssertionError("IK must not be used for a JointIntent above the table")
 
 
 class NoLimiter:
@@ -84,17 +90,17 @@ class NoLimiter:
 
 
 def test_joint_intent_applies_joint_limits_and_does_not_call_ik():
-    c = So101Control(So101Settings(max_joint_step_deg=500.0), ExplodingKinematics(), NoLimiter())
+    c = So101Control(So101Settings(max_joint_step_deg=500.0), NoSolver(), NoLimiter())
     out = c.step(JointIntent({"shoulder_pan": 200.0, "elbow_flex": -300.0, "wrist_roll": 50.0}, gripper=1.0))
     d = out.as_dict()
     assert d["shoulder_pan"] == SIM_RANGES_DEG["shoulder_pan"][1]
     assert d["elbow_flex"] == SIM_RANGES_DEG["elbow_flex"][0]
-    assert d["wrist_roll"] == 50.0
+    assert d["wrist_roll"] == pytest.approx(50.0 - 2.78916)    # model degrees in, scene degrees out
     assert d["gripper"] == 0.0      # closedness 1.0 -> jaw closed
 
 
 def test_joint_intent_step_is_limited_and_unknown_joint_rejected():
-    c = So101Control(So101Settings(), ExplodingKinematics(), NoLimiter())
+    c = So101Control(So101Settings(), NoSolver(), NoLimiter())
     assert c.step(JointIntent({"shoulder_pan": 90.0})).joints_deg[0] == 4.0
     with pytest.raises(KeyError):
         c.step(JointIntent({"wrist_twist": 1.0}))
@@ -161,3 +167,35 @@ def test_gripper_also_obeys_the_step_limit():
     before = control.hold().joints_deg[5]
     after = control.step(JointIntent({}, 1.0, True)).joints_deg[5]
     assert abs(after - before) <= control.s.max_joint_step_deg + 1e-9
+
+
+def test_leader_pose_below_the_table_stays_above_it(real):
+    """The leader can be pushed anywhere; the simulated tip must not go through the table."""
+    c = make(real)
+    wanted = {"shoulder_pan": 0.0, "shoulder_lift": 60.0, "elbow_flex": 20.0, "wrist_flex": 40.0, "wrist_roll": 0.0}
+    asked = c.kin.fk(np.array(list(wanted.values())))[2, 3]
+    assert asked < -0.05, "the test pose must be below the table"
+    for _ in range(200):
+        c.step(JointIntent(wanted))
+        assert c.measured_pose()[0][2] > -0.0024
+
+
+def test_leader_pose_outside_the_workspace_box_is_followed(real):
+    c = make(real)
+    wanted = {"shoulder_pan": 100.0, "shoulder_lift": -60.0, "elbow_flex": 30.0, "wrist_flex": 20.0, "wrist_roll": 0.0}
+    for _ in range(200):
+        command = c.step(JointIntent(wanted))
+    tip = c.measured_pose()[0]
+    assert not np.all((tip >= c.s.workspace_min) & (tip <= c.s.workspace_max)), "the test pose must be outside the box"
+    assert command.joints_deg[:4] == pytest.approx(list(wanted.values())[:4])
+
+
+def test_leader_angles_get_the_scene_signs_and_offsets(real):
+    """Inputs send model angles; the robot turns them into the scene's convention (wrist roll is offset)."""
+    c = make(real, home_sim_deg=(0.0,) * 5)
+    intent = JointIntent({"shoulder_pan": 10.0, "wrist_roll": 0.0})
+    for _ in range(30):
+        command = c.step(intent)
+    assert command.joints_deg[0] == pytest.approx(c.s.sign[0] * 10.0 + c.s.offset_deg[0])
+    assert command.joints_deg[4] == pytest.approx(c.s.offset_deg[4])
+    assert c.s.offset_deg[4] == pytest.approx(-2.78916)

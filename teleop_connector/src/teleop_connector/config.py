@@ -1,13 +1,10 @@
-"""Configuration file loading and name lookup (design D2)."""
+"""Tuning values (`config/connector.toml`). What to run comes from the catalogue (`catalog/`)."""
 from __future__ import annotations
 
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-
-from . import registry
-from .interfaces import DeviceProfile, RobotProfile
 
 HANDS = ("left", "right")
 
@@ -18,14 +15,11 @@ class ConfigError(Exception):
 
 @dataclass
 class Config:
-    device: str = "quest_controller"
     hand: str = "right"
-    robot: str = "so101"
-    device_options: dict[str, Any] = field(default_factory=dict)
-    robot_options: dict[str, Any] = field(default_factory=dict)
-    sink_options: dict[str, Any] = field(default_factory=dict)
     loop_hz: float = 60.0
-    tracking_grace_s: float = 1.0    # tracking dropouts shorter than this need no re-squeeze
+    tracking_grace_s: float = 1.0    # input dropouts shorter than this need no re-squeeze or restart
+    inputs: dict[str, dict[str, Any]] = field(default_factory=dict)    # options per input name
+    robots: dict[str, dict[str, Any]] = field(default_factory=dict)    # options per robot name
 
 
 def load_config(path: str | Path) -> Config:
@@ -39,23 +33,13 @@ def load_config(path: str | Path) -> Config:
 
 
 def config_from_dict(data: dict[str, Any]) -> Config:
-    known = {"device", "hand", "robot", "loop_hz", "tracking_grace_s", "device_options", "robot_options", "sink_options"}
+    known = {"hand", "loop_hz", "tracking_grace_s", "inputs", "robots"}
     unknown = sorted(set(data) - known)
     if unknown:
-        raise ConfigError(f"unknown configuration keys: {', '.join(unknown)}; allowed: {', '.join(sorted(known))}")
-    return Config(**data)
-
-
-def resolve(config: Config) -> tuple[DeviceProfile, RobotProfile, dict[str, Any]]:
-    """Look up the device and robot by name and return them with the device
-    options (including the selected hand). Raises ConfigError, listing the
-    available names, when a name or the hand is unknown."""
-    registry.load_builtin_profiles()
+        moved = " (`device` and `robot` are now chosen with `teleop`, see README.md)" if {"device", "robot"} & set(unknown) else ""
+        raise ConfigError(f"unknown configuration keys: {', '.join(unknown)}; allowed: {', '.join(sorted(known))}{moved}")
+    config = Config(**data)
     problems = []
-    if config.device not in registry.DEVICES:
-        problems.append(f"unknown device {config.device!r}; available devices: {', '.join(sorted(registry.DEVICES)) or 'none'}")
-    if config.robot not in registry.ROBOTS:
-        problems.append(f"unknown robot {config.robot!r}; available robots: {', '.join(sorted(registry.ROBOTS)) or 'none'}")
     if config.hand not in HANDS:
         problems.append(f"unknown hand {config.hand!r}; use one of: {', '.join(HANDS)}")
     if config.loop_hz <= 0:
@@ -64,5 +48,4 @@ def resolve(config: Config) -> tuple[DeviceProfile, RobotProfile, dict[str, Any]
         problems.append("tracking_grace_s must not be negative")
     if problems:
         raise ConfigError("; ".join(problems))
-    options = {**config.device_options, "hand": config.hand}
-    return registry.DEVICES[config.device], registry.ROBOTS[config.robot], options
+    return config

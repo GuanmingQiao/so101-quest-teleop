@@ -8,9 +8,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Mapping, Union
 
-ARM_JOINTS = ("shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll")
-ALL_JOINTS = ARM_JOINTS + ("gripper",)
-
 
 @dataclass(frozen=True)
 class EndEffectorIntent:
@@ -35,8 +32,9 @@ class EndEffectorIntent:
 class JointIntent:
     """A joint-style target: named joint angles in degrees plus a gripper value.
 
-    Angles use the simulator's joint convention (the same as `ArmCommand`).
-    Joints that are missing keep their last commanded value.
+    Angles use the robot model's own (URDF) convention, so an input needs to know nothing about a
+    simulator. The robot applies the scene's signs and offsets. Joints that are missing keep their
+    last commanded value. gripper: closedness, 0 (open) .. 1 (closed).
     """
 
     joints_deg: Mapping[str, float] = field(default_factory=dict)
@@ -51,13 +49,14 @@ Intent = Union[EndEffectorIntent, JointIntent]
 
 @dataclass(frozen=True)
 class ArmCommand:
-    """What robot control hands to the sink: six joint targets in degrees.
+    """What robot control hands to the transport: joint targets in degrees, by name.
 
-    Order is `ALL_JOINTS` (five arm joints, then the gripper jaw), in the
-    simulator's joint convention and ranges (Seeed `so101_protocol.py`).
+    Values use the scene simulator's joint convention and ranges. `names` come from the robot,
+    so a robot may have any number of joints.
     """
 
-    joints_deg: tuple[float, float, float, float, float, float]
+    joints_deg: tuple[float, ...]
+    names: tuple[str, ...]
 
     def as_dict(self) -> dict[str, float]:
-        return dict(zip(ALL_JOINTS, self.joints_deg))
+        return dict(zip(self.names, self.joints_deg))

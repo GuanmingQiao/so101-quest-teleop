@@ -1,0 +1,7 @@
+description = "Isaac Lab cube stacking (Franka)"
+runtime = "isaaclab"
+args = ["physics=isaacsim_physx"]
+verified = []
+
+[tasks]
+xr_controller = "IsaacContrib-Stack-Cube-Franka-IK-Abs"

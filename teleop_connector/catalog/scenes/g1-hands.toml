@@ -1,0 +1,7 @@
+description = "Isaac Lab pick and place with dexterous hands (Unitree G1)"
+runtime = "isaaclab"
+args = ["physics=isaacsim_physx"]
+verified = []
+
+[tasks]
+xr_hand = "IsaacContrib-PickPlace-G1-InspireFTP-Abs"

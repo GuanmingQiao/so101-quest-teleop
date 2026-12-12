@@ -1,0 +1,29 @@
+# A plain table scene in our generic Isaac Sim host (hosts/isaacsim_host.py). Copy this file to add a
+# scene of your own: point --scene at it and set where the arm stands.
+description = "SO-101 on a plain table (generic Isaac Sim host)"
+runtime = "external"
+robot = "so101"
+transport = "seeed-so101"     # the message format the host reads
+endpoint = { host = "127.0.0.1", port = 5015 }
+cwd = "{repo}"
+needs = ["{isaacsim}/python.sh", "{repo}/hosts/scenes/so101_table.usda", "{seeed}/assets/so101/SO-ARM101-USD-NO-CAMERA.usd", "{seeed}/scripts/so101_protocol.py"]
+setup = "make the scene with: teleop_connector/.venv/bin/python hosts/make_table_scene.py"
+verified = []
+
+[robot_options]              # where the arm stands in this scene, and how its joints are counted
+base_position_world = [0.0, 0.46576, 0.00238]
+base_yaw_deg = -90.0
+workspace_min = [0.05, -0.30, 0.01]
+workspace_max = [0.44, 0.30, 0.40]
+home_sim_deg = [0.0, 0.0, 0.0, 0.0, 0.0]
+sign = [1.0, 1.0, 1.0, 1.0, 1.0]
+offset_deg = [0.0, 0.0, 0.0, 0.0, -2.78916]
+jaw_open_deg = 70.0
+jaw_closed_deg = 0.0
+
+[views.desktop]
+command = ["{isaacsim}/python.sh", "{repo}/hosts/isaacsim_host.py", "--scene", "{repo}/hosts/scenes/so101_table.usda"]
+
+[views.headset]
+command = ["{isaacsim}/python.sh", "{repo}/hosts/isaacsim_host.py", "--scene", "{repo}/hosts/scenes/so101_table.usda", "--xr"]
+manual = ["In the Isaac Sim window, when the arm is loaded: click Start XR."]
