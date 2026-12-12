@@ -57,7 +57,7 @@ path is inside the Seeed project. See [Where episodes are saved](SETUP.md#where-
 ## Isaac Lab scenes
 
 NVIDIA's Isaac Lab SO-101 stacking task also runs with the Quest 3 over the cable, and a camera variant of it (kept in
-`teleop_isaaclab/`) records Quest-driven episodes with wrist and external camera images, which convert to a LeRobot
+[`teleop_isaaclab/`](teleop_isaaclab/)) records Quest-driven episodes with wrist and external camera images, which convert to a LeRobot
 dataset laid out like the Seeed recordings (20 fps instead of 30). Isaac Lab saves an episode only after the cubes are
 stacked, and the recordings made so far are samples that do not stack them, so they check the pipeline but are not
 demonstrations to train on. It uses Isaac Lab's deprecated Kit XR mode. Steps, start order and the conversion are in
@@ -100,6 +100,7 @@ Settings such as hand, motion scale and port are in
 |---|---|
 | [teleop_connector/](teleop_connector/) | connector code, config, tests and check scripts |
 | [teleop_connector/patches/](teleop_connector/patches/README.md) | changes to apply to the Seeed project |
+| [teleop_isaaclab/](teleop_isaaclab/) | Isaac Lab camera variant of the SO-101 stacking task and the HDF5-to-LeRobot converter |
 | [openspec/](openspec/) | specs, plans and the archive of finished changes |
 | [SETUP.md](SETUP.md) | installation, sessions, tuning, troubleshooting |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | how the pieces fit |
