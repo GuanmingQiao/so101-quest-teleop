@@ -1,7 +1,15 @@
-# Quest 3 teleoperation of the simulated SO-101 in VR, over a USB cable (Ubuntu 22.04)
+# Quest 3 teleoperation of simulated robots in VR, over a USB cable (Ubuntu 22.04)
 
-Quest 3 controller → CloudXR over USB → Isaac Capture → this connector → Seeed's SO-101 project in Isaac Sim,
-which shows the scene in the headset and records LeRobot datasets. How the pieces fit is in [ARCHITECTURE.md](ARCHITECTURE.md); test results behind this guide are in [DEVLOG.md](DEVLOG.md).
+This guide gets you to a point where you can drive a simulated robot arm with a Quest 3 controller, over a USB
+cable, and record demonstrations as LeRobot datasets. The Quest, CloudXR and Isaac Capture part is the same for every
+scene; what runs the scene differs. This repository supports two ways:
+
+| You want to | What runs the scene | Follow |
+|---|---|---|
+| Run an **Isaac Lab scene** (verified: the SO-101 stacking task) | Isaac Lab, driven by Isaac Capture directly; no connector code | Steps 1, 5, 7, 9 and 10 of [One-time setup](#one-time-setup), then [Recording Isaac Lab scenes](#recording-isaac-lab-scenes-with-the-quest-so-101-stacking-task) |
+| Run a **custom project** through this connector (verified: Seeed's SO-101 vial-sorting project in Isaac Sim) | The project's own program; the connector turns the controller data into the commands it expects | All of [One-time setup](#one-time-setup), then [Starting a session](#starting-a-session) |
+
+How the pieces fit is in [ARCHITECTURE.md](ARCHITECTURE.md); test results behind this guide are in [DEVLOG.md](DEVLOG.md).
 
 ## Tested versions
 
@@ -68,7 +76,9 @@ Skip this to use your home folder; the commands below work either way. Isaac Sim
 
 ## One-time setup
 
-Do these in order. Run each command block in a terminal.
+Do these in order. Run each command block in a terminal. For Isaac Lab scenes only, steps 1, 5, 7, 9 and 10 apply
+(plus step 3 if you convert recordings to datasets, and the Isaac Lab setup in its own section); steps 2, 4, 6 and 8
+are for the Seeed project.
 
 **Folders.** Command blocks that start with a `cd` line go into the folder where that software is. The folders shown
 (`~/isaacsim`, `~/so101-quest-teleop`, ...) are where the tested laptop has it; **change each `cd` line to where it is
@@ -438,9 +448,8 @@ This records Quest-driven episodes of NVIDIA's Isaac Lab SO-101 stacking task, w
 and converts them to a LeRobot dataset laid out like the Seeed recordings (20 fps instead of 30). It uses a camera
 variant of the task kept in this repository (`teleop_isaaclab/`, nothing in the Isaac Lab folder is changed for it) and
 Isaac Lab's Kit XR mode, which Isaac Lab has deprecated (removed in its 3.2). Needs steps 1, 7 and 9 above
-(and step 3, whose `rebot_lerobot` environment builds the dataset). **Recordings made so far are samples that do not
-stack the cubes**; they check the pipeline and are not demonstrations to train on
-(see [Saving a recording](#saving-a-recording)).
+(and step 3, whose `rebot_lerobot` environment builds the dataset). A recording is only saved as a demonstration when the
+cubes end up stacked (see [Saving a recording](#saving-a-recording)).
 
 **Folders.** Every command block below starts with a `cd` line. The folders shown (`~/IsaacLab`,
 `~/so101-quest-teleop`, ...) are where the tested laptop has the software; **change each `cd` to where it is on your
@@ -571,8 +580,8 @@ PATH=.venv/bin:$PATH lerobot-dataset-viz --repo-id local/isaaclab_so101_sample -
 ```
 
 **Checked:** layout equal to a Seeed dataset (feature names, shapes, dtypes, video settings), loads in the viewer,
-durations equal simulated time. **Not checked:** training a policy on such data, and demonstrations that really stack
-the cubes. [DEVLOG.md](DEVLOG.md) has the measurements and the field list of a recording.
+durations equal simulated time, and one real demonstration (blue, red, green stacked, saved automatically by the
+success rule, converted, and looked right in the viewer). **Not checked:** training a policy on such data. [DEVLOG.md](DEVLOG.md) has the measurements and the field list of a recording.
 
 ## Known limits
 

@@ -1,18 +1,23 @@
 # so101-quest-teleop
 
-Teleoperate a **simulated** SO-101 arm in VR with a Meta Quest 3 controller, and record the episodes as LeRobot
-datasets. The headset connects to the laptop by USB cable.
+Teleoperate a **simulated** robot arm in VR with a Meta Quest 3 controller, and record the episodes as LeRobot
+datasets. The headset connects to the laptop by USB cable. NVIDIA's Isaac Capture reads and retargets the controller
+input; what runs the scene depends on which of two ways you use:
+
+1. **An Isaac Lab scene** (verified: the SO-101 stacking task). Isaac Lab drives the scene from Isaac Capture directly,
+   and this repository adds a camera variant of the task and a converter to LeRobot datasets.
+2. **A custom project through the connector** (verified: [Seeed's SO-101 project](https://github.com/Seeed-Projects/rebot-arm-dli-isaacsim)).
+   The connector in this repository adds what such a project lacks: inverse kinematics, workspace and joint limits,
+   and the UDP messages the project accepts. Patches to the Seeed project add the VR view, speed up recording and fix
+   the vial physics.
 
 ```text
-Quest 3 controller -> CloudXR (USB) -> Isaac Capture -> teleop_connector -> Isaac Sim (Seeed SO-101) -> LeRobot dataset
-        ^                                                                          |
-        +----------------------------- stereo VR view -----------------------------+
-```
+Isaac Lab scene:   Quest 3 controller -> CloudXR (USB) -> Isaac Capture -> Isaac Lab (Kit XR) -> HDF5 -> LeRobot dataset
 
-NVIDIA's Isaac Capture reads and retargets the controller input. The connector in this repository adds what is
-missing for this arm: inverse kinematics, workspace and joint limits, and the UDP messages that
-[Seeed's SO-101 project](https://github.com/Seeed-Projects/rebot-arm-dli-isaacsim) accepts. Patches to that project
-add the VR view, speed up recording and fix the vial physics.
+Custom project:    Quest 3 controller -> CloudXR (USB) -> Isaac Capture -> teleop_connector -> Isaac Sim project -> LeRobot dataset
+                           ^                                                                        |
+                           +--------------------------- stereo VR view -----------------------------+
+```
 
 ## Requirements
 
@@ -21,12 +26,15 @@ add the VR view, speed up recording and fix the vial physics.
 - About 60 GB of free disk.
 - Meta Quest 3 with developer mode on, and a USB-C data cable.
 - A Wi-Fi network for the headset (teleop traffic does not cross it).
-- Isaac Sim 6.2.0 and the Seeed repositories at pinned commits. See
-  [tested versions](SETUP.md#tested-versions).
+- The software for the way you use: Isaac Lab for Isaac Lab scenes; Isaac Sim 6.2.0 and the Seeed repositories at
+  pinned commits for the Seeed project. See [tested versions](SETUP.md#tested-versions).
 
 ## Getting started
 
-Follow [SETUP.md](SETUP.md) for the one-time setup. Cloning this repository alone is not enough to run it.
+Follow [SETUP.md](SETUP.md) for the one-time setup; it says which steps your way needs. Cloning this repository alone
+is not enough to run it.
+
+## Custom projects through the connector (Seeed project)
 
 Once set up, a session uses three terminals, started in this order:
 
@@ -56,16 +64,16 @@ path is inside the Seeed project. See [Where episodes are saved](SETUP.md#where-
 
 ## Isaac Lab scenes
 
-NVIDIA's Isaac Lab SO-101 stacking task also runs with the Quest 3 over the cable, and a camera variant of it (kept in
+NVIDIA's Isaac Lab SO-101 stacking task runs with the Quest 3 over the cable, and a camera variant of it (kept in
 [`teleop_isaaclab/`](teleop_isaaclab/)) records Quest-driven episodes with wrist and external camera images, which convert to a LeRobot
 dataset laid out like the Seeed recordings (20 fps instead of 30). Isaac Lab saves an episode only after the cubes are
-stacked, and the recordings made so far are samples that do not stack them, so they check the pipeline but are not
-demonstrations to train on. It uses Isaac Lab's deprecated Kit XR mode. Steps, start order and the conversion are in
+stacked (blue, red, green from the bottom); one such demonstration has been recorded, converted and viewed. It uses
+Isaac Lab's deprecated Kit XR mode. Steps, start order and the conversion are in
 [SETUP.md](SETUP.md#recording-isaac-lab-scenes-with-the-quest-so-101-stacking-task).
 
-## Controls
+## Controls (connector)
 
-Right-hand controller by default.
+Right-hand controller by default. The Isaac Lab controls are in [SETUP.md](SETUP.md#recording-isaac-lab-scenes-with-the-quest-so-101-stacking-task).
 
 | Action | Control |
 |---|---|
