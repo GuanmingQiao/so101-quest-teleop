@@ -12,12 +12,16 @@ which shows the scene in the headset and records LeRobot datasets. How the piece
 | Seeed project | [Seeed-Projects/rebot-arm-dli-isaacsim](https://github.com/Seeed-Projects/rebot-arm-dli-isaacsim) commit 6235773 |
 | Seeed LeRobot | [Seeed-Projects/lerobot](https://github.com/Seeed-Projects/lerobot) commit d490e47 (0.7.1) |
 | Python | 3.12.16, uv 0.13.12 |
-| Isaac Capture | 1.8.174a1 (pre-release; keep the pin) |
+| Isaac Capture | 1.7.135 (tagged release; see the pin note below) |
+| Isaac Lab (optional, for Isaac Lab scenes) | `release/3.1.0`, commit 0416052; its own Python 3.12 environment, installed with the `ovxr` and `isaacsim` extras. It pins Isaac Capture 1.7.135 |
 | CloudXR runtime | 6.4.1 (downloaded by Isaac Capture on first start) |
 | placo | 0.9.15 |
 | adb, coturn (Ubuntu packages) | 1:10.0.0+r36-9, 4.5.2-3.1 |
 
 All connector packages are pinned in [requirements.lock.txt](teleop_connector/requirements.lock.txt).
+
+**Pin Isaac Capture to the latest tagged release, and keep one version on the machine.** The connector and Isaac Lab
+both install it, so they must agree; 1.8.174a1, a pre-release without a tag, was used earlier and is not used now.
 
 ## What you need
 
@@ -65,6 +69,10 @@ Skip this to use your home folder; the commands below work either way. Isaac Sim
 ## One-time setup
 
 Do these in order. Run each command block in a terminal.
+
+**Folders.** Command blocks that start with a `cd` line go into the folder where that software is. The folders shown
+(`~/isaacsim`, `~/so101-quest-teleop`, ...) are where the tested laptop has it; **change each `cd` line to where it is
+on your workstation.** The other lines then run unchanged.
 
 ### 1. System packages, NVIDIA driver, uv
 
@@ -117,11 +125,15 @@ md5sum ~/Downloads/isaac-sim-standalone-6.2.0-linux-x86_64.zip
 It should print `dde88af0b6423dd3135727385a344fb3`. Then:
 
 ```bash
-mkdir ~/isaacsim && unzip ~/Downloads/isaac-sim-standalone-6.2.0-linux-x86_64.zip -d ~/isaacsim && cd ~/isaacsim && ./post_install.sh
+mkdir ~/isaacsim
+unzip ~/Downloads/isaac-sim-standalone-6.2.0-linux-x86_64.zip -d ~/isaacsim
+cd ~/isaacsim
+./post_install.sh
 ```
 
 ```bash
-cd ~/isaacsim && ./isaac-sim.compatibility_check.sh
+cd ~/isaacsim
+./isaac-sim.compatibility_check.sh
 ```
 
 The check should say it passed. The first full start takes a few minutes; if Ubuntu says the app is not
@@ -130,11 +142,16 @@ responding, choose **Wait**.
 ### 3. Seeed's LeRobot (the recorder's Python environment)
 
 ```bash
-mkdir -p "${SO101_WORKSPACE:-$HOME}"/rebot_lerobot && cd "${SO101_WORKSPACE:-$HOME}"/rebot_lerobot && git clone https://github.com/Seeed-Projects/lerobot.git && git -C lerobot checkout d490e47
+mkdir -p "${SO101_WORKSPACE:-$HOME}"/rebot_lerobot
+cd "${SO101_WORKSPACE:-$HOME}"/rebot_lerobot
+git clone https://github.com/Seeed-Projects/lerobot.git
+git -C lerobot checkout d490e47
 ```
 
 ```bash
-cd "${SO101_WORKSPACE:-$HOME}"/rebot_lerobot && uv venv --python 3.12 .venv && VIRTUAL_ENV=.venv uv pip install -e "./lerobot[dataset,viz,training,feetech,hardware]"
+cd "${SO101_WORKSPACE:-$HOME}"/rebot_lerobot
+uv venv --python 3.12 .venv
+VIRTUAL_ENV=.venv uv pip install -e "./lerobot[dataset,viz,training,feetech,hardware]"
 ```
 
 ### 4. The Seeed project
@@ -143,7 +160,11 @@ It goes in your workspace folder (home unless you set `SO101_WORKSPACE`), where 
 files, so `git lfs install` (step 1) must come first.
 
 ```bash
-cd "${SO101_WORKSPACE:-$HOME}" && git clone https://github.com/Seeed-Projects/rebot-arm-dli-isaacsim.git && cd rebot-arm-dli-isaacsim && git checkout 6235773 && git lfs pull
+cd "${SO101_WORKSPACE:-$HOME}"
+git clone https://github.com/Seeed-Projects/rebot-arm-dli-isaacsim.git
+cd rebot-arm-dli-isaacsim
+git checkout 6235773
+git lfs pull
 ```
 
 Check that the LFS files are real files and not small pointer files (the first number should be large):
@@ -157,7 +178,8 @@ du -h "${SO101_WORKSPACE:-$HOME}"/rebot-arm-dli-isaacsim/assets/so101/*.usd | he
 Clone it next to the others:
 
 ```bash
-cd ~ && git clone https://github.com/GuanmingQiao/so101-quest-teleop.git
+cd ~
+git clone https://github.com/GuanmingQiao/so101-quest-teleop.git
 ```
 
 All remaining commands that say "in `teleop_connector/`" are run from here:
@@ -251,19 +273,22 @@ session once left the GPU unusable until reboot (`cuInit` error 999, "Xid 154" i
 ## Starting a session
 
 Before you start: clear your working space, keep the headset's boundary on (in VR you cannot see the room),
-put the headset on or keep it awake, join it to Wi-Fi and plug in the cable.
+put the headset on or keep it awake, join it to Wi-Fi and plug in the cable. As in the setup, change each `cd` line
+to where that software is on your workstation.
 
 **1. CloudXR** (first terminal). The first run downloads the CloudXR runtime and asks you to accept NVIDIA's licence.
 
 ```bash
-cd ~/so101-quest-teleop/teleop_connector && .venv/bin/python -m isaaccapture.cloudxr.service start --accept-eula --setup-oob --usb-local
+cd ~/so101-quest-teleop/teleop_connector
+.venv/bin/python -m isaaccapture.cloudxr.service start --accept-eula --setup-oob --usb-local
 ```
 
 It opens the client page on the headset and connects by itself, which takes about a minute. If the headset
 shows a certificate warning or an **Allow** prompt, accept it. To check the link:
 
 ```bash
-cd ~/so101-quest-teleop/teleop_connector && .venv/bin/python -m isaaccapture.cloudxr.service status
+cd ~/so101-quest-teleop/teleop_connector
+.venv/bin/python -m isaaccapture.cloudxr.service status
 ```
 
 A working session shows `CloudXR OOB: active`.
@@ -271,7 +296,9 @@ A working session shows `CloudXR OOB: active`.
 **2. Isaac Sim**, in a second terminal:
 
 ```bash
-source ~/.cloudxr/run/cloudxr.env && cd "${SO101_WORKSPACE:-$HOME}"/rebot-arm-dli-isaacsim && ./run_so101.sh --xr --scene scenes/so101_vials_sorting_vr.usd --no-start-bridge --single-viewport --realtime-renderer --dataset-root datasets/so101_physics_fix
+cd "${SO101_WORKSPACE:-$HOME}"/rebot-arm-dli-isaacsim
+source ~/.cloudxr/run/cloudxr.env
+./run_so101.sh --xr --scene scenes/so101_vials_sorting_vr.usd --no-start-bridge --single-viewport --realtime-renderer --dataset-root datasets/so101_physics_fix
 ```
 
 Wait for the arm and the `[teleop:HOLD]` lines, then click **Start XR**. The scene appears in the headset.
@@ -282,7 +309,8 @@ the other flags to get the [speed we measured](#simulation-speed-settings).
 **3. Connector**, in a third terminal:
 
 ```bash
-cd ~/so101-quest-teleop/teleop_connector && ./start_connector.sh
+cd ~/so101-quest-teleop/teleop_connector
+./start_connector.sh
 ```
 
 It checks the prerequisites first, names anything missing, and sends nothing until all are present.
@@ -295,7 +323,8 @@ forward, left and up then move the gripper forward, left and up. You can lean to
 **To finish:** wait for any save to complete (see below), close Isaac Sim and the connector, then:
 
 ```bash
-cd ~/so101-quest-teleop/teleop_connector && .venv/bin/python -m isaaccapture.cloudxr.service stop
+cd ~/so101-quest-teleop/teleop_connector
+.venv/bin/python -m isaaccapture.cloudxr.service stop
 ```
 
 **If the cable comes out:** the arm holds still. Plug it back in. If the view or the controller does not come
@@ -402,6 +431,148 @@ To see these figures on your machine, read the `[xr] sim speed` line that Isaac 
 | `squeeze_threshold` | 0.5 | how hard to squeeze the grip |
 | `tracking_grace_s` | 1.0 | tracking lost for less than this: no re-squeeze needed. 0 = always re-squeeze. Keep at 0 for a real arm |
 | `hand` | right | which controller |
+
+## Recording Isaac Lab scenes with the Quest (SO-101 stacking task)
+
+This records Quest-driven episodes of NVIDIA's Isaac Lab SO-101 stacking task, with wrist and external camera images,
+and converts them to a LeRobot dataset laid out like the Seeed recordings (20 fps instead of 30). It uses a camera
+variant of the task kept in this repository (`teleop_isaaclab/`, nothing in the Isaac Lab folder is changed for it) and
+Isaac Lab's Kit XR mode, which Isaac Lab has deprecated (removed in its 3.2). Needs steps 1, 7 and 9 above
+(and step 3, whose `rebot_lerobot` environment builds the dataset). **Recordings made so far are samples that do not
+stack the cubes**; they check the pipeline and are not demonstrations to train on
+(see [Saving a recording](#saving-a-recording)).
+
+**Folders.** Every command block below starts with a `cd` line. The folders shown (`~/IsaacLab`,
+`~/so101-quest-teleop`, ...) are where the tested laptop has the software; **change each `cd` to where it is on your
+workstation.** The rest of the block then runs unchanged.
+
+### One-time setup
+
+Clone Isaac Lab at the tested commit (`cd` to the folder you keep software in):
+
+```bash
+cd ~
+git clone https://github.com/isaac-sim/IsaacLab.git
+cd IsaacLab
+git checkout 0416052
+```
+
+Install its environment (about 30 GB: 12 GB for Isaac Lab, 17 GB for the Isaac Sim package that Kit XR needs):
+
+```bash
+cd ~/IsaacLab
+uv sync --python 3.12 --locked --extra ovxr --extra isaacsim
+```
+
+The first time Isaac Sim is imported it asks you to accept NVIDIA's Omniverse licence. Read and accept it yourself.
+
+Check that both environments have the same Isaac Capture version (both must print the version in the
+[tested versions](#tested-versions) table):
+
+```bash
+cd ~/IsaacLab
+.venv/bin/python -c 'import importlib.metadata as m; print(m.version("isaaccapture"))'
+```
+
+```bash
+cd ~/so101-quest-teleop/teleop_connector
+.venv/bin/python -c 'import importlib.metadata as m; print(m.version("isaaccapture"))'
+```
+
+### Recording a session
+
+Order matters. Wear the headset when you start step 1, and close old browser tabs in it first.
+
+**1. CloudXR over the cable** (terminal 1):
+
+```bash
+cd ~/so101-quest-teleop/teleop_connector
+source .venv/bin/activate
+python -m isaaccapture.cloudxr.service start --accept-eula --setup-oob --usb-local
+```
+
+Accept any certificate warning in the headset. `python -m isaaccapture.cloudxr.service status` should say it is
+running (the first start can show `degraded` until the page loads).
+
+**2. Isaac Lab, recording** (terminal 2). Set `PYTHONPATH` to this repository, load CloudXR's environment, and start
+Isaac Lab **without its own CloudXR**:
+
+```bash
+cd ~/IsaacLab
+source ~/.cloudxr/run/cloudxr.env
+source .venv/bin/activate
+export PYTHONPATH=~/so101-quest-teleop
+isaaclab teleop record --task Local-Stack-Cube-SO101-IK-Abs-Cameras-v0 --external_callback teleop_isaaclab.register.register_tasks --visualizer kit --xr --no-auto_launch_cloudxr physics=isaacsim_physx --dataset_file ~/so101_datasets/isaaclab/sample.hdf5 --num_demos 1
+```
+
+(`PYTHONPATH` is the folder where you cloned this repository.) Use the `--no-auto_launch_cloudxr` flag, not an
+environment variable: without it Isaac Lab stops with "A CloudXR runtime is already serving".
+
+In the Isaac Sim window open the **XR** panel, set **OpenXR** and **System OpenXR Runtime**, and press **Start XR**.
+The scene can look empty in the window and the headset for a few minutes after the start (first shader and scene
+load); wait.
+
+**3. Connect the headset after Isaac Lab is running.** In the headset browser open
+`https://127.0.0.1:48322/client/`, accept the certificate, press **Connect**, then **Play**. The terminal prints
+`Teleoperation activated`. If the headset connected before Isaac Lab was ready, Play does nothing and shows no
+error: disconnect and connect again now.
+
+**Controls** (right hand): hold the **grip** and move to drive the arm (release, move, squeeze again to reposition),
+the **trigger** closes the gripper. **Play** and **Reset** are in the client page in the headset; the controller
+buttons **A** and **B** do nothing here. The headset shows the XR view, not the two recording cameras; to check the
+camera views use the Isaac Sim window on the laptop in normal (non-VR) mode.
+
+Recording speed: about 12 steps per second against 20 simulated, so the simulation runs slower than real time. The
+camera task sets a headset render resolution of 0.5, one render per environment step and post effects off; **keep
+anti-aliasing on (DLAA)**: turning it off was faster but made the recorded images grainy.
+
+**To finish:** see [Saving a recording](#saving-a-recording), then `python -m isaaccapture.cloudxr.service stop` in
+terminal 1.
+
+### Saving a recording
+
+`isaaclab teleop record` saves an episode only when it **ends in a stacking success** (blue cube at the bottom, red in
+the middle, green on top, gripper open, everything still, for 10 steps). **Reset** throws the unsaved attempt away and
+Ctrl+C saves nothing. Picking up the cubes is hard; to check the pipeline without stacking you can save an
+unsuccessful episode by editing two lines in
+`source/isaaclab_teleop/isaaclab_teleop/entrypoints/record_demos.py` in the Isaac Lab folder:
+`dataset_export_mode = DatasetExportMode.EXPORT_ALL`, and add the line `env_cfg.recorders.export_in_close = True`.
+Then move the arm for about a minute, **do not press Reset**, and press Ctrl+C in terminal 2: the episode is saved.
+Undo the edit with `git checkout source/isaaclab_teleop/isaaclab_teleop/entrypoints/record_demos.py` in the Isaac Lab
+folder. **Episodes saved this way are samples, not demonstrations.**
+
+### Converting a recording to a LeRobot dataset
+
+Two steps, because no single environment has both libraries: Isaac Lab's has `h5py`, the `rebot_lerobot` one has
+LeRobot with its dataset dependencies. The recording is only read, so a failed conversion can be run again.
+
+```bash
+cd ~/so101-quest-teleop
+~/IsaacLab/.venv/bin/python -m teleop_isaaclab.convert unpack ~/so101_datasets/isaaclab/sample.hdf5 ~/so101_datasets/isaaclab_staging --task-name "SO-101 stack cubes"
+```
+
+```bash
+cd ~/so101-quest-teleop
+~/rebot_lerobot/.venv/bin/python -m teleop_isaaclab.convert build ~/so101_datasets/isaaclab_staging --dataset-root ~/so101_datasets/isaaclab_lerobot/sample --repo-id local/isaaclab_so101_sample
+```
+
+(Replace `~/IsaacLab` and `~/rebot_lerobot` by where those environments are.) The dataset holds `observation.state` and
+`action` (six `<joint>.pos` values in Seeed's units), the images `observation.images.front` and
+`observation.images.external` (640x480), at the recording's step rate (20 fps, nothing is resampled; Seeed's are
+30 fps, so the two are not merged). The action is the joint target the arm was commanded, not the end-effector pose.
+Joint names, units, field mapping and camera names are in `teleop_isaaclab/devices/so101.toml`, not in the conversion
+code. `front` is mapped to the wrist camera and `external` to the top-down camera.
+
+To look at an episode (the `PATH` part is needed from the Isaac Lab shell, which cannot find the viewer otherwise):
+
+```bash
+cd ~/rebot_lerobot
+PATH=.venv/bin:$PATH lerobot-dataset-viz --repo-id local/isaaclab_so101_sample --root ~/so101_datasets/isaaclab_lerobot/sample --episode-index 0
+```
+
+**Checked:** layout equal to a Seeed dataset (feature names, shapes, dtypes, video settings), loads in the viewer,
+durations equal simulated time. **Not checked:** training a policy on such data, and demonstrations that really stack
+the cubes. [DEVLOG.md](DEVLOG.md) has the measurements and the field list of a recording.
 
 ## Known limits
 

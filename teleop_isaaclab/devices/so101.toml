@@ -1,0 +1,72 @@
+# SO-101 as an output device: everything the converter needs to know about this arm and nothing else.
+# The conversion code (teleop_isaaclab/convert.py) reads this file and names no joint, unit or camera itself.
+# Another arm is another file of this shape.
+
+[device]
+name = "so101"
+robot_type = "so101_follower"       # LeRobot robot_type written into the dataset
+unit = "range100"                   # radians -> degrees -> sign*deg+offset -> position inside [min, max] -> -100..100 (0..100 for unipolar joints)
+
+# Which fields of the Isaac Lab recording feed which dataset feature.
+[input]
+state = "obs/joint_pos_abs"         # absolute joint positions, radians, order as [[joints]] below
+action = "obs/joint_pos_target"     # joint targets written by the IK, radians, same order
+action_shift = 1                    # action of frame t is the target recorded at t+1; the last step is dropped
+
+# Joints in dataset order. sign and offset_deg: sim = sign * urdf_deg + offset_deg (equal to the defaults of
+# teleop_connector robots/so101.py). min_deg and max_deg: Seeed's range for the joint (so101_protocol.py).
+[[joints]]
+name = "shoulder_pan"
+sign = 1.0
+offset_deg = 0.0
+min_deg = -110.0
+max_deg = 110.0
+
+[[joints]]
+name = "shoulder_lift"
+sign = 1.0
+offset_deg = 0.0
+min_deg = -100.0
+max_deg = 100.0
+
+[[joints]]
+name = "elbow_flex"
+sign = 1.0
+offset_deg = 0.0
+min_deg = -100.0
+max_deg = 90.0
+
+[[joints]]
+name = "wrist_flex"
+sign = 1.0
+offset_deg = 0.0
+min_deg = -95.0
+max_deg = 95.0
+
+[[joints]]
+name = "wrist_roll"
+sign = 1.0
+offset_deg = -2.78916
+min_deg = -160.0
+max_deg = 160.0
+
+[[joints]]
+name = "gripper"
+sign = 1.0
+offset_deg = 0.0
+min_deg = -10.0
+max_deg = 100.0
+unipolar = true                     # dataset value 0..100 instead of -100..100
+
+# Cameras: dataset name (becomes observation.images.<name>) <- recording field.
+[[cameras]]
+name = "front"
+source = "obs/wrist_cam"
+height = 480
+width = 640
+
+[[cameras]]
+name = "external"
+source = "obs/external_cam"
+height = 480
+width = 640

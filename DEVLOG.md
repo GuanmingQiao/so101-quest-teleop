@@ -332,3 +332,265 @@ One hand-driven VR recording each, desktop view on, values while recording (medi
 - No code or setting changed. `--xr-resolution` stays at 0.5 (operator's decision).
 - The OpenSpec change `reduce-vr-recording-frame-time` is archived without syncing its spec deltas.
 - Still open: recording in VR at 0.5 runs at about 85% of real time with about 26 frames per second.
+
+## Isaac Lab SO-101 with Quest 3 over the cable: tests 0 to 2 (2026-12-12)
+Part of exploring Isaac Lab scenes with the Quest 3 as the input device (Isaac Lab 3.1.0, task
+`IsaacContrib-Stack-Cube-SO101-IK-Abs-v0`). Isaac Capture is 1.7.135 in `SETUP.md` and `requirements.lock.txt` (the
+1.8.174a1 entries above are the earlier measurements). Pin to the latest tagged release.
+
+**Test 0, prerequisites: PASS.** With the Quest plugged in and **Allow USB debugging** accepted, `adb devices` lists it as
+`device`. The Isaac Capture import check also passed but is not needed: test 1 covers it.
+
+**Test 1, Isaac Lab starts: PASS (headset not connected in that run).**
+- Steps: `source ~/IsaacLab/.venv/bin/activate`, `uv sync --frozen --extra ovxr` (installs the packages), then
+  `isaaclab teleop run --task IsaacContrib-Stack-Cube-SO101-IK-Abs-v0 --device cpu physics=ovphysx --ovxr`.
+- It starts: `OVXR renderer ready after 240 s` (first start, later starts about 0 s), `WSS proxy listening on port
+  48322`, `Isaac Capture teleoperation started`. OVXR opens no Isaac Sim window; `--ovxr_desktop_mirror` shows the
+  scene on the laptop. The run over Wi-Fi was ended before a headset connected, so it did not test control. The cable
+  run (test 2) was used instead, and Wi-Fi was not tried again.
+
+**Test 2, control over the USB cable: PASS.** The arm followed the right grip (clutch) and the trigger closed the jaw.
+The operator rated the frame rate satisfactory; no figures were taken during motion. With the scene idle the mirror
+showed about 20 FPS main and 18 to 22 FPS render.
+
+Working order (four steps, three environments):
+
+1. In `teleop_connector/` (its venv): `python -m isaaccapture.cloudxr.service start --accept-eula --setup-oob --usb-local`.
+   Wear the headset, close old browser tabs and accept any certificate warning, or the automation cannot find the page
+   and `service status` stays `degraded`.
+2. In the Isaac Lab venv: `source ~/.cloudxr/run/cloudxr.env`.
+3. In the same terminal: `isaaclab teleop run --task IsaacContrib-Stack-Cube-SO101-IK-Abs-v0 --device cpu physics=ovphysx --ovxr --no-auto_launch_cloudxr --ovxr_desktop_mirror`.
+4. In the headset browser open `https://127.0.0.1:48322/client/`, accept the certificate, **connect**, then press
+   **Play**. The terminal prints `Teleoperation activated`.
+
+Findings:
+- **Use the flag, not the variable.** `--no-auto_launch_cloudxr` skips Isaac Lab's own CloudXR under `--ovxr`.
+  `ISAACLAB_CXR_SKIP_AUTOLAUNCH=1` is only read by the non-OVXR code path and is ignored. Without the flag Isaac Lab
+  fails with "A CloudXR runtime is already serving ... run_embedded cannot own one".
+- **Order matters.** Pressing Play when the client had connected before Isaac Lab was ready did nothing: no
+  `Teleoperation activated`, no error, and the physics rate stayed at 0.0/100 Hz. The client reports success even when
+  the control channel is missing (it falls back to an older call). Connecting the client after Isaac Lab is running
+  fixed it. This is consistent with the channel being created by Isaac Lab's session, but the cause is not proven.
+- **No controller button starts the session** in Isaac Lab (unlike this connector, where A starts it). Start, stop and
+  reset come from the client page. `B`, `P` and `R` keys are read from Isaac Sim visualizer windows; the OVXR mirror
+  window is not one, so pressing `B` there did nothing.
+- **Cable setup is not documented by Isaac Lab.** Its guides describe the network path only. The cable mode belongs to
+  Isaac Capture's service, and Isaac Lab always starts its own CloudXR unless told not to, so this combination is ours.
+- **Isaac Lab's venv also holds the Isaac Capture service** (same 1.7.135), so step 1 could run from it. Not tried.
+- USB link negotiated 480 Mb/s (USB 2) with a `slow_link` warning; it did not stop the session.
+
+Not yet done: recording (HDF5 and whether it has images), conversion to LeRobot format and a comparison with a Seeed
+episode. OVXR recordings are state-only according to Isaac Lab's docs, and the SO-101 task has no cameras; both are
+unchecked here.
+
+## Isaac Lab and Quest docs, versions (2026-12-12)
+- `SETUP.md` has the Isaac Lab and Quest cable procedure and `README.md` links to it, both saying recording is not yet
+  confirmed as LeRobot output.
+- Isaac Capture reports 1.7.135 in both `~/IsaacLab/.venv` and `teleop_connector/.venv`. Isaac Lab is `release/3.1.0`
+  at commit 0416052. NVIDIA's repository lists v1.7.135 as its newest tag (after v1.6.152), so the pin is the latest
+  tagged release as of today.
+- Still to do for the procedure: follow `SETUP.md` from a stopped state on the headset (task 1.1).
+
+## Isaac Lab recording with the Quest, what the HDF5 holds (2026-12-12)
+Command: `isaaclab teleop record --task IsaacContrib-Stack-Cube-SO101-IK-Abs-v0 --device cpu physics=ovphysx --ovxr
+--no-auto_launch_cloudxr --ovxr_desktop_mirror --dataset_file ... --num_demos 1`, same four-step order as above.
+
+**Saving needs a success.** `record_demos.py` hard-codes `EXPORT_SUCCEEDED_ONLY`, `Reset` clears the unsaved buffer
+before the environment resets, and Ctrl+C does not export (`export_in_close` is false). Two runs ended with a 96-byte
+or empty file (`/data total 0`). The success test (`cubes_stacked`) needs blue, red and green stacked within 4 cm
+sideways and 4.68 cm apart (5 mm tolerance), the gripper open to within 1e-4, and the cubes nearly still, for 10 steps.
+The operator could not pick the cubes up, so no real success was reached.
+
+**Sample for inspection only.** To see the fields, `record_demos.py` was patched temporarily (`EXPORT_ALL` and
+`export_in_close = True`, two lines) and reverted afterwards; `~/IsaacLab` is clean again. The sample is an
+unsuccessful 772-step episode of arm motion (`~/so101_datasets/isaaclab/inspect_sample.hdf5`). It is not a demonstration.
+
+| Path under `data/demo_0` | Shape | Notes |
+|---|---|---|
+| `actions`, `obs/actions` | (772, 8) | end-effector pose `[xyz, quat xyzw]` plus gripper closedness (0 = open) |
+| `processed_actions` | (772, 8) | same pose; last column is the gripper joint target (1.745 = open) |
+| `obs/joint_pos`, `obs/joint_vel` | (772, 6) | `joint_pos` is relative to the default pose (0 at the start) |
+| `states/articulation/robot/joint_position` | (772, 6) | absolute joint angles, radians, five arm joints and the gripper |
+| `obs/eef_pos`, `eef_quat`, `gripper_pos` | (772, 3), (772, 4), (772, 1) | |
+| `obs/cube_positions`, `cube_orientations`, `object` | (772, 9), (772, 12), (772, 39) | |
+| `states/rigid_object/cube_{1,2,3}/root_pose` | (772, 7) each | |
+| `initial_state/...` | (1, ...) | robot and cubes at reset |
+
+- **Step rate:** `dt` 0.01 s, decimation 5, so 20 Hz; 772 steps is 38.6 s.
+- **Images: none.** No image, rgb or camera field, as expected under `--ovxr`.
+- **No joint target for the arm.** The IK result is not stored; `actions` and `processed_actions` are end-effector
+  poses. The only joint data are the measured positions. This differs from design D5 (action is the next joint target):
+  the next measured `joint_position` is the available stand-in, and a recorder term would be needed for the true target.
+- **Cubes:** cube_1 moved from x 0.155 to 0.316 during the run, so the operator pushed it.
+
+### Temporary patch in `~/IsaacLab` stays until this change is finished (2026-12-12)
+Decision by the operator: re-applied the two-line patch in `source/isaaclab_teleop/isaaclab_teleop/entrypoints/record_demos.py`
+(`EXPORT_ALL`, `export_in_close = True`) so a recording can be saved without stacking the cubes; the work here is the
+data pipeline, so arm movement is enough. Revert with `git checkout` on that file when the change is done. Recordings
+made with it are inspection samples, not demonstrations. The decision on design D5 (joint target) and task 5.1 waits for
+the group 3 results.
+
+## Isaac Lab `isaacsim` extra installed (2026-12-12)
+`uv sync --locked --extra ovxr --extra isaacsim` in `~/IsaacLab`: 84 packages added, none removed or changed (a dry run
+said the same first). Isaac Sim 6.2.0.0 is now in the Isaac Lab environment, disk 134 GB free afterwards.
+- `isaaccapture` is still 1.7.135 in both environments.
+- `isaacteleop` differs: Isaac Lab's lock pins `1!1.7.68a1`, the connector's lock `1!1.7.135`. This was already so
+  before the install (it is in Isaac Lab's lock file). Isaac Lab's own file is not edited here.
+- `import isaacsim` stops at NVIDIA's licence prompt; the operator has to accept it.
+- Still to check: the OVXR run from group 1 still works after the install (hardware).
+- OVXR control run after the install (13:36 to 13:37): `Teleoperation activated` printed, the arm followed the
+  controller (operator: "follows steps and seems alright"). `isaaccapture` still 1.7.135. Two changes from before:
+  1. NVIDIA's Omniverse licence prompt now appears on the first start of the OVXR run too; the operator accepted it.
+  2. **The desktop mirror no longer opens**: `window_opened=False, error="No module named 'omni.ui.workspace_utils'",
+     presented_frames=0` (before the install it opened and ran at about 20 FPS). Likely cause: the installed Isaac Sim
+     package now provides `omni.ui` and shadows the standalone one; not proven. The headset view and control are not
+     affected; only `--ovxr_desktop_mirror` is lost.
+
+## Kit XR baseline with the Quest, no cameras (2026-12-12, task 3.2)
+Command: `isaaclab teleop record --task IsaacContrib-Stack-Cube-SO101-IK-Abs-v0 --visualizer kit --xr
+--no-auto_launch_cloudxr physics=isaacsim_physx --dataset_file ... --num_demos 1`, CloudXR service as before. In the Isaac
+Sim window: XR panel set to OpenXR / System OpenXR Runtime, Start XR, then the headset connected, Play.
+- **It runs and the arm follows.** `Teleoperation activated`; the saved joint positions span nearly the full range of the
+  arm. The scene needs a while to appear in the Isaac Sim window and the headset after Start XR (first look at the
+  empty view was only slow loading, not a fault).
+- **Reset discards the attempt** (first run: `Recording instance reset requested`, `Recording paused`, then an empty
+  `demo_0` with 0 samples). Record, then Ctrl+C only.
+- **Recording contents:** 506 and 456 steps in two runs, the same fields as the OVXR sample, **no images** (the task has no
+  cameras). The second file overwrote the first because the file name was reused.
+- **Speed:** 456 to 506 steps in roughly 50 to 60 s of wall time (timestamps from the log and the file), so about 8 to 9
+  steps per second, around 0.4 to 0.5 times real time (20 Hz is real time). OVXR ran at 20 Hz. These are estimates, not
+  an in-app frame counter.
+- **GPU memory** (nvidia-smi every 2 s): 1.9 GB with nothing running; about 5.8 GB during the run, peak 5.97 GB of 12.3 GB.
+  GPU utilisation averaged 61% while running, peaking at 100%. About 6 GB is left for cameras.
+- One `[XR] waitFrameDone timeout exceeded (frame 1031)` warning at start in the first run; it did not repeat.
+- Warnings at start: `isaacsim_physx` is deprecated in Isaac Lab 3.1 (removed in 3.2); library version notes
+  `carb::ujitso::IFactory v0.3 against v0.2` and `omni::fabric::IStageReaderWriter v0.16 against v0.14` (no visible effect).
+
+## Camera variant of the SO-101 task (2026-12-12, task 3.3)
+New package `teleop_isaaclab/` in this repository (adapted from the unmerged branch's `so101_cameras.py`; the
+branch is not merged): `register.py` registers `Local-Stack-Cube-SO101-IK-Abs-Cameras-v0` (it imports nothing from
+Isaac Lab, so the callback can run before the simulator starts) and `so101_cameras.py` holds the configuration. Use:
+`PYTHONPATH=<repo root> isaaclab teleop record --external_callback teleop_isaaclab.register.register_tasks --task
+Local-Stack-Cube-SO101-IK-Abs-Cameras-v0 ...`. It derives from Isaac Lab's IK-Abs SO-101 config, so the Quest control is
+unchanged.
+- Adds to the `policy` observations (which the recorder saves each step): `wrist_cam` and `external_cam`
+  (480, 640, 3), `joint_pos_abs` (6, absolute, fixed joint order) and `joint_pos_target` (6, the joint targets the
+  inverse kinematics wrote to the robot). This is the missing joint target found in the first recording.
+- Start without a headset (`physics=isaacsim_physx`, no `--xr`, 200 s): the observation table lists all four terms
+  with those shapes, `Completed setting up the environment`, `Isaac Capture session started`, no error until the
+  timeout. The first step's values (images, `joint_pos_target`) were not looked at; that is the next task.
+- No file in `~/IsaacLab` was changed for this; its only modification is the temporary recorder patch noted above.
+- Camera poses are guesses (wrist: 7 cm beside the gripper tilted to the jaws; external: 0.74 m in front, 0.33 m high,
+  30 degrees down). Images at 640x480 uint8 are 0.9 MB each, so a 500-step episode with two cameras is about 0.9 GB
+  before compression.
+
+## Camera variant under Kit XR with the Quest (2026-12-12, tasks 3.4 and 3.5)
+Run: `isaaclab teleop record --task Local-Stack-Cube-SO101-IK-Abs-Cameras-v0 --external_callback
+teleop_isaaclab.register.register_tasks --visualizer kit --xr --no-auto_launch_cloudxr physics=isaacsim_physx
+--dataset_file ~/so101_datasets/isaaclab/xr_cameras_test.hdf5 --num_demos 1` (PYTHONPATH = repository root). The
+recording is an unsuccessful episode saved with the temporary recorder patch (an inspection sample).
+
+**Camera poses (final).** Wrist: the robot asset's own `wowrobo_2MP_camera` (the first guess, a camera spawned 7 cm
+from the gripper, was rejected by the operator as wrong). External: top-down, 1.25 m above the table at x = 0.10 m,
+straight down (ROS convention, rotation x y z w = 0.70711, -0.70711, 0, 0), image up is world +X; the first version
+(0.6 m high, 0.52 x 0.39 m view) was raised so that the view holds the arm's whole reach. In the headset the cameras
+cannot be selected (the headset shows the XR camera); they are viewed and adjusted in normal mode on the laptop.
+Frames read from the file: the external view shows the whole table, the arm base at the bottom, the arm and all three
+cubes; the wrist view shows both jaw tips and the cubes in front of them (frame 0), and a close view of a cube later.
+
+**The recording holds both image streams.** 288 steps; `obs/wrist_cam` and `obs/external_cam` are (288, 480, 640, 3)
+uint8, none empty, and the pixels change with the motion (mean absolute change against the first frame: wrist 73 to 96,
+external 5 to 8 grey levels). Other fields as in the OVXR sample plus `obs/joint_pos_abs` (288, 6) and
+`obs/joint_pos_target` (288, 6). File size 201 MB for 288 steps (about 0.7 MB per step compressed); a 60 s episode at
+20 Hz would be about 0.8 GB.
+
+**Joint target recorded.** `obs` is recorded before each step, so `joint_pos_abs[t+1]` equals the state after step t
+(checked, equal), and the target applied by action t appears as `joint_pos_target[t+1]`. Against the measured position
+the target leads by a lot: mean |target(t) - position(t)| per joint 0.08, 0.16, 0.10, 0.12, 0.12 rad and 0.49 rad for the
+gripper, while the position moves only 0.02 to 0.04 rad per step. The arm lags the command by several steps, so using
+the next measured position as `action` (the stand-in considered for D5) would differ from the real command by about
+0.06 to 0.13 rad per joint on average; the recorded target is the real command.
+
+**Speed and GPU memory against the baseline** (same method: wall time from the log, GPU by `nvidia-smi` every 2 s):
+| | baseline (no cameras) | with both cameras |
+|---|---|---|
+| steps per second | 8 to 9 (about 0.4 to 0.5 x real time) | about 2 (288 steps in about 133 s, about 0.1 x real time) |
+| GPU memory, peak | 5.97 GB | 9.13 GB |
+| GPU utilisation, mean while running | 61% | 87% |
+The wall time includes any time between `Recording started` and the first motion, so the step rate is a rough
+estimate. How usable the headset view was has not been reported yet.
+
+## Speeding up Kit XR with cameras (2026-12-12, in `teleop_isaaclab/so101_cameras.py`)
+The camera recording ran at about 2 steps per second and the operator found the headset laggy. Changes, none touching the
+recorded cameras (still 640x480): (1) headset render resolution multiplier 0.5 (`/persistent/xr/profile/{ar,vr}/render/resolutionMultiplier`,
+the lever the Seeed project's patch uses, set from a startup event so it is in place before XR starts); (2) `render_interval`
+= `decimation` (5), so one render per environment step instead of about two; (3) anti-aliasing off on the cameras
+(was DLAA, copied from Isaac Lab's Franka example) and bloom, depth of field, motion blur and chromatic aberration off
+(as the Seeed patch). Headless start check: the event ran and printed `multiplier 0.5 | render_interval 5 | decimation
+5`, no error. Untested with the headset yet. Further options: omit `--visualizer kit` (no laptop window; the XR
+session then starts when the client connects), and the CPU governor (`powersave` now; Isaac Lab's check recommends
+`performance`, needs sudo).
+- **Result of the three changes (recording of 408 steps, headset "still great" per the operator):** about 9 steps per second
+  (408 steps in about 44 s), against about 2 before and 8 to 9 without cameras; GPU memory peak 5.27 GB (was 9.13 GB),
+  mean utilisation 39% (was 87%). **But the recorded images were badly grainy** (wrist and external views, visible
+  speckle noise on the table and cubes) where the earlier DLAA recording was clean. Cause not isolated: anti-aliasing
+  off removes DLAA's denoising, and one render per step gives less temporal accumulation. Anti-aliasing is set back to
+  DLAA (the video quality has priority); the resolution multiplier and render interval stay. Needs one more recording
+  to check noise and speed together.
+- **Re-recorded with DLAA restored (676 steps, headset smooth per the operator):** clean images again. A simple noise measure
+  (mean absolute difference from a 3x3 blur, grey levels) gives wrist 0.6 and external 1.7, against 0.3 to 1.8 for the
+  earlier clean DLAA frames and 17 to 21 for the anti-aliasing-off frames. Speed about 12 steps per second (676 steps in
+  about 54 s of wall time from the log), faster than the earlier no-camera baseline (8 to 9), because the render
+  interval is now one per step. Wall time again includes any idle seconds, so this is an estimate.
+  Kept: headset resolution multiplier 0.5, `render_interval` 5, DLAA, camera size 640x480. Route B (state-only record,
+  replay with cameras) is not needed and the operator rejected it.
+
+## Isaac Lab recording converted to a LeRobot dataset (2026-12-12, tasks 5.1 to 5.4)
+Converter: `teleop_isaaclab/convert.py` (generic) with the SO-101 description `teleop_isaaclab/devices/so101.toml`; two
+steps: `unpack` in Isaac Lab's Python (h5py), `build` in `~/rebot_lerobot/.venv` (the connector venv has LeRobot but not
+its dataset dependencies `datasets` and `pyarrow`, so it cannot build; found when the first build test failed). No Seeed
+script or checkout is used. Tests: `teleop_connector/tests/test_isaaclab_convert.py`, 15 pass (units, action shift,
+frame rate, description-driven names, a made-up two-joint device, refusal without `joint_pos_target`, unchanged input on
+failure, mismatched fps refused, signs/offsets equal `robots/so101.py`, ranges equal Seeed's, Seeed layout).
+
+Sample converted: `~/so101_datasets/isaaclab/xr_cameras_test.hdf5` (the last Kit XR camera recording, 676 steps, not a
+stacking success, so a sample) to `~/so101_datasets/isaaclab_lerobot/xr_cameras_sample`: 1 episode, 675 frames (the last
+step is dropped), 20 fps, 4.2 MB, no value clamped, HDF5 byte-identical after (checked by hash).
+
+| | Seeed (`so101_vials_front_side`, fixture `tests/fixtures/seeed_so101_info.json`) | Isaac Lab sample |
+|---|---|---|
+| codebase_version, robot_type | v3.0, so101_follower | same |
+| `observation.state`, `action` | float32 (6), `<joint>.pos` x6 in the same order | identical |
+| `observation.images.front`, `.external` | video (480,640,3), h264 yuv420p, crf 30, g 2 | identical (the settings are the same) |
+| fps | 30 | **20** (simulation step 0.01 s x 5; known difference, not resampled) |
+| joint units | -100..100, gripper 0..100 over Seeed's ranges | same (the description copies the ranges) |
+| task text | "Put the three vials into the vial rack" | "SO-101 stack cubes (Isaac Lab sample)" |
+| episodes, frames | 3, 4162 | 1, 675 |
+
+Feature names, dtypes, shapes and video settings match exactly; the comparison test fails on any change (checked with a
+renamed joint and a resized image). Which camera is "front": the description maps Seeed's `front` to the wrist camera
+and `external` to the top-down camera (taken from the unmerged branch, not confirmed against Seeed's rig).
+Values: state and action vary over the episode and stay in range; the gripper reaches the upper end (100). Duration:
+last timestamp 33.70 s = 675 / 20, so playback lasts the simulated time. `lerobot-dataset-viz` (`--mode local --save 1`)
+loaded the episode and logged all frames without error; decoded frames from the dataset keep the quality of the
+recording (noise measure 0.4 to 1.2) and differ between first and last frame. The live Rerun window was not watched by
+the assistant: open it with `PATH=~/rebot_lerobot/.venv/bin:$PATH lerobot-dataset-viz --repo-id local/isaaclab_so101_sample
+--root ~/so101_datasets/isaaclab_lerobot/xr_cameras_sample --episode-index 0` (the `PATH` part matters: from the Isaac Lab
+shell the viewer executable `rerun` is not found, error "Failed to find Rerun Viewer executable in PATH").
+- Live viewer run by the operator with `PATH=~/rebot_lerobot/.venv/bin:$PATH lerobot-dataset-viz ...`: started the Rerun
+  viewer, logged all 22 batches (675 frames) and exited 0. What the window showed was not reported back.
+
+## Two open items looked at (2026-12-12): isaacteleop version and the desktop mirror
+- **`isaacteleop` mismatch is harmless.** In both environments `isaacteleop` is only a transition package ("Transition
+  package for the rename to isaaccapture", it requires `isaaccapture>=1.6,<1.9`). The code that runs is `isaaccapture`,
+  1.7.135 in both. The two `isaacteleop` versions (1.7.68a1 in Isaac Lab's lock, 1.7.135 in the connector's) differ only in
+  that shim. Nothing to fix; the isaaccapture version is what must stay at 1.7.135.
+- **Desktop mirror failure, cause found (read from the installed code, mirror not re-run).** The mirror (`isaaccapture`
+  `owned_mirror.py`) imports the standalone `omni.ui` from the `ovui` 0.3.0 package. Its `omni/ui/_compat.py` sets
+  `_IN_KIT = find_spec("carb") and find_spec("omni.kit.app")`; when true, `omni/ui/__init__.py` imports
+  `workspace_utils`, which the standalone wheel does not ship. Plain Python in the Isaac Lab environment has no `carb`
+  (checked: `_IN_KIT` false, `import omni.ui` works). `import isaacsim` puts the Kit paths on `sys.path` and imports `carb`,
+  so once the `isaacsim` extra is installed and something in the run imports it (the licence prompt on the OVXR run shows
+  it does), the standalone `omni.ui` believes it is inside Kit and fails with the error seen. Not tested: which import
+  triggers it, and a fix. Options: leave it (the headset view and control are unaffected, and recording uses Kit XR, which
+  has its own window); or run OVXR from an environment without the `isaacsim` extra. Not patching the installed `ovui`.

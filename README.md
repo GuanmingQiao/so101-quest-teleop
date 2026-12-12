@@ -32,16 +32,20 @@ Once set up, a session uses three terminals, started in this order:
 
 ```bash
 # 1. CloudXR
-cd ~/so101-quest-teleop/teleop_connector && .venv/bin/python -m isaaccapture.cloudxr.service start --accept-eula --setup-oob --usb-local
+cd ~/so101-quest-teleop/teleop_connector
+.venv/bin/python -m isaaccapture.cloudxr.service start --accept-eula --setup-oob --usb-local
 
 # 2. Isaac Sim (then click Start XR)
-source ~/.cloudxr/run/cloudxr.env && cd "${SO101_WORKSPACE:-$HOME}"/rebot-arm-dli-isaacsim && ./run_so101.sh --xr --scene scenes/so101_vials_sorting_vr.usd --no-start-bridge --single-viewport --realtime-renderer --dataset-root datasets/so101_physics_fix
+cd "${SO101_WORKSPACE:-$HOME}"/rebot-arm-dli-isaacsim
+source ~/.cloudxr/run/cloudxr.env
+./run_so101.sh --xr --scene scenes/so101_vials_sorting_vr.usd --no-start-bridge --single-viewport --realtime-renderer --dataset-root datasets/so101_physics_fix
 
 # 3. Connector
-cd ~/so101-quest-teleop/teleop_connector && ./start_connector.sh
+cd ~/so101-quest-teleop/teleop_connector
+./start_connector.sh
 ```
 
-`--accept-eula` accepts NVIDIA's CloudXR licence.
+`--accept-eula` accepts NVIDIA's CloudXR licence. Change each `cd` line to where that software is on your workstation.
 
 **Where episodes are saved:** the folder after `--dataset-root`. `so101_physics_fix` is only an example; a relative
 path is inside the Seeed project. See [Where episodes are saved](SETUP.md#where-episodes-are-saved).
@@ -49,6 +53,15 @@ path is inside the Seeed project. See [Where episodes are saved](SETUP.md#where-
 **Speed:** keep `--single-viewport` and `--realtime-renderer`. `--xr` already uses `--xr-resolution 0.5` and
 `--xr-render-every 4`; raising the resolution costs frame rate. See
 [Simulation speed settings](SETUP.md#simulation-speed-settings).
+
+## Isaac Lab scenes
+
+NVIDIA's Isaac Lab SO-101 stacking task also runs with the Quest 3 over the cable, and a camera variant of it (kept in
+`teleop_isaaclab/`) records Quest-driven episodes with wrist and external camera images, which convert to a LeRobot
+dataset laid out like the Seeed recordings (20 fps instead of 30). Isaac Lab saves an episode only after the cubes are
+stacked, and the recordings made so far are samples that do not stack them, so they check the pipeline but are not
+demonstrations to train on. It uses Isaac Lab's deprecated Kit XR mode. Steps, start order and the conversion are in
+[SETUP.md](SETUP.md#recording-isaac-lab-scenes-with-the-quest-so-101-stacking-task).
 
 ## Controls
 
@@ -73,7 +86,8 @@ The unit tests need no headset or simulator, but do need the connector environme
 [setup step 7](SETUP.md#7-connector-environment):
 
 ```bash
-cd teleop_connector && .venv/bin/python -m pytest -q
+cd teleop_connector
+.venv/bin/python -m pytest -q
 ```
 
 Settings such as hand, motion scale and port are in
