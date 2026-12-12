@@ -70,6 +70,8 @@ dataset laid out like the Seeed recordings (20 fps instead of 30). Isaac Lab sav
 stacked (blue, red, green from the bottom); one such demonstration has been recorded, converted and viewed. It uses
 Isaac Lab's deprecated Kit XR mode. Steps, start order and the conversion are in
 [SETUP.md](SETUP.md#recording-isaac-lab-scenes-with-the-quest-so-101-stacking-task).
+Other Isaac Lab scenes that should run the same way (a Franka stacking task and two Unitree G1 tasks) are listed in
+[SETUP.md](SETUP.md#other-isaac-lab-scenes-not-tested-here); they have not been tested here.
 
 ## Controls (connector)
 

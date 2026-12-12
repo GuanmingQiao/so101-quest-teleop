@@ -583,6 +583,85 @@ PATH=.venv/bin:$PATH lerobot-dataset-viz --repo-id local/isaaclab_so101_sample -
 durations equal simulated time, and one real demonstration (blue, red, green stacked, saved automatically by the
 success rule, converted, and looked right in the viewer). **Not checked:** training a policy on such data. [DEVLOG.md](DEVLOG.md) has the measurements and the field list of a recording.
 
+### Other Isaac Lab scenes (not tested here)
+
+Isaac Lab's documentation lists the tasks that are set up for Isaac Capture, in the table "Isaac Capture (XR Headset)
+Environments" of `docs/source/features/isaac_teleop.rst` in the Isaac Lab folder. These are the ones that work with
+the Quest **controllers** (the same input as above). **Only the SO-101 stacking task has been run in this project.**
+The others should start with the commands below, but nobody has tried them on this laptop, and a larger scene may need
+more GPU memory than 12 GB. Report what you find in [DEVLOG.md](DEVLOG.md).
+
+| Task | Scene | XR mode | Quest input |
+|---|---|---|---|
+| `IsaacContrib-Stack-Cube-Franka-IK-Abs` | Franka arm stacking three cubes (closest to the SO-101 task) | Kit XR | right controller: grip moves the hand, trigger closes the gripper |
+| `IsaacContrib-PickPlace-FixedBaseUpperBodyIK-G1-Abs` | Unitree G1 humanoid upper body, fixed base, pick and place | OVXR | both controllers: grip poses move the arms; trigger, squeeze and both together close the index, middle and thumb |
+| `IsaacContrib-PickPlace-Locomanipulation-G1-Abs` | Unitree G1 walking and pick and place | OVXR | as above, plus left thumbstick walks, right thumbstick X turns, right thumbstick Y sets hip height |
+
+The Fourier GR1T2 and G1 Inspire hand tasks (`IsaacContrib-PickPlace-GR1T2-Abs`, `...-WaistEnabled-Abs`,
+`IsaacContrib-NutPour-GR1T2-Pink-IK-Abs`, `IsaacContrib-ExhaustPipe-GR1T2-Pink-IK-Abs`,
+`IsaacContrib-PickPlace-G1-InspireFTP-Abs`) need the Quest's hand tracking, which this guide does not set up, so they
+are left out. To see whether any other task has an Isaac Capture setup, run
+`grep -rl isaac_teleop source/isaaclab_tasks/isaaclab_tasks` in the Isaac Lab folder: the files it lists are the tasks
+that define one.
+
+**Kit XR task (Franka stacking).** Use [Recording a session](#recording-a-session) as written, with these changes in
+step 2: drop the `export PYTHONPATH` line and the `--external_callback ...` option (they only register our SO-101 camera
+variant), and change the task and the file name:
+
+```bash
+cd ~/IsaacLab
+source ~/.cloudxr/run/cloudxr.env
+source .venv/bin/activate
+isaaclab teleop record --task IsaacContrib-Stack-Cube-Franka-IK-Abs --visualizer kit --xr --no-auto_launch_cloudxr physics=isaacsim_physx --dataset_file ~/so101_datasets/isaaclab/franka_sample.hdf5 --num_demos 1
+```
+
+Steps 1 and 3 are unchanged. The Isaac Sim **XR** panel step applies to Kit XR.
+
+**OVXR tasks (G1).** Steps 1 and 3 of [Recording a session](#recording-a-session) are unchanged (CloudXR over the cable
+first, headset connected after Isaac Lab is running). Step 2 becomes the command below. OVXR opens no Isaac Sim window,
+so there is no **XR** panel step, and the first start can take a few minutes while the renderer builds (240 s on the
+first SO-101 start). To try the scene without recording, replace `record` with `run` and drop the
+`--dataset_file` and `--num_demos` options.
+
+```bash
+cd ~/IsaacLab
+source ~/.cloudxr/run/cloudxr.env
+source .venv/bin/activate
+isaaclab teleop record --task IsaacContrib-PickPlace-FixedBaseUpperBodyIK-G1-Abs --device cpu physics=ovphysx --ovxr --no-auto_launch_cloudxr --dataset_file ~/so101_datasets/isaaclab/g1_sample.hdf5 --num_demos 1
+```
+
+(For the walking task, change the task name.) Isaac Lab's documentation says OVXR recordings are state-only, so expect
+no camera images.
+
+**G1 tasks on Kit XR instead.** Kit XR is the path verified for the SO-101 task here, and it gives you the Isaac Sim
+window. Isaac Lab's documentation shows the walking task (`IsaacContrib-PickPlace-Locomanipulation-G1-Abs`) with
+`--visualizer kit --xr physics=isaacsim_physx`; it shows no Kit XR example for the fixed-base task, which should work
+the same way but is a guess. Use the Kit XR steps above (including the **XR** panel step) with this command. There is no
+`--device cpu`, and the physics is `isaacsim_physx`, not `ovphysx`:
+
+```bash
+cd ~/IsaacLab
+source ~/.cloudxr/run/cloudxr.env
+source .venv/bin/activate
+isaaclab teleop record --task IsaacContrib-PickPlace-Locomanipulation-G1-Abs --visualizer kit --xr --no-auto_launch_cloudxr physics=isaacsim_physx --dataset_file ~/so101_datasets/isaaclab/g1_kit_sample.hdf5 --num_demos 1
+```
+
+Kit XR is deprecated (removed in Isaac Lab 3.2), and a humanoid scene in Isaac Sim may need more GPU memory than the cube
+task; this has not been measured.
+
+**What differs from the SO-101 recording:**
+- **No camera images.** These tasks define no cameras. Our camera variant (`teleop_isaaclab/`) exists only for the
+  SO-101 task, so a Franka or G1 recording is joint and object states only.
+- **No LeRobot conversion.** The converter and its description file (`teleop_isaaclab/devices/so101.toml`) describe the
+  SO-101 only, and it needs the joint targets the arm was commanded, which the stock recorder does not save (our SO-101
+  camera variant adds them). Another robot would need its own description file and a task that records its joint
+  targets. Neither has been done or tried.
+- **The save rule differs.** Every task saves an episode only when its own success condition is met, and Ctrl+C saves
+  nothing. For the Franka task that is the cubes stacked; for the G1 tasks read the task's `terminations` in the Isaac
+  Lab source before you record.
+- **Controls differ.** The controller mapping is the table above; the SO-101 notes (grip, trigger, **Play** and
+  **Reset** in the headset client page) still apply to the session itself.
+
 ## Known limits
 
 - The simulation runs slower than real time in VR, about 80 to 85% while recording
