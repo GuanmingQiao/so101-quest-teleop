@@ -594,3 +594,14 @@ shell the viewer executable `rerun` is not found, error "Failed to find Rerun Vi
   it does), the standalone `omni.ui` believes it is inside Kit and fails with the error seen. Not tested: which import
   triggers it, and a fix. Options: leave it (the headset view and control are unaffected, and recording uses Kit XR, which
   has its own window); or run OVXR from an environment without the `isaacsim` extra. Not patching the installed `ovui`.
+
+## OVXR gripper weak on CPU physics (2026-12-13)
+- **Symptom (operator, SO-101 stacking under OVXR):** the gripper barely held a cube; under Kit XR it gripped firmly.
+- **Read from the source:** robot and gripper drive are identical in both modes (stiffness 17.8, effort limit 10). The
+  differences were the backend (`ovphysx` vs `isaacsim_physx`), the device (OVXR run `--device cpu`; Kit XR runs on the
+  default GPU) and the solver (`OvPhysxCfg` leaves solver type and iterations at the stage value).
+- **Tests by the operator:** setting the solver type through a Hydra override did not fix it. `--device cuda:0` fixed it:
+  the grip became good. The frame rate then dropped a lot (not measured).
+- **Conclusion:** CPU PhysX under ovphysx grips too weakly here; GPU physics is needed. Why it is slower was not
+  investigated (guess: GPU physics and the OVXR renderer share the 12 GB GPU; not tested). Kit XR stays the better
+  choice for stacking. SETUP.md now uses `--device cuda:0` for OVXR.

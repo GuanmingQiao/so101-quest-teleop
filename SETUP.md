@@ -627,11 +627,17 @@ first SO-101 start). To try the scene without recording, replace `record` with `
 cd ~/IsaacLab
 source ~/.cloudxr/run/cloudxr.env
 source .venv/bin/activate
-isaaclab teleop record --task IsaacContrib-PickPlace-FixedBaseUpperBodyIK-G1-Abs --device cpu physics=ovphysx --ovxr --no-auto_launch_cloudxr --dataset_file ~/so101_datasets/isaaclab/g1_sample.hdf5 --num_demos 1
+isaaclab teleop record --task IsaacContrib-PickPlace-FixedBaseUpperBodyIK-G1-Abs --device cuda:0 physics=ovphysx --ovxr --no-auto_launch_cloudxr --dataset_file ~/so101_datasets/isaaclab/g1_sample.hdf5 --num_demos 1
 ```
 
 (For the walking task, change the task name.) Isaac Lab's documentation says OVXR recordings are state-only, so expect
 no camera images.
+
+**Use `--device cuda:0` on OVXR, not `--device cpu`.** Isaac Lab's documentation shows `--device cpu`, but on the
+SO-101 stacking task (`IsaacContrib-Stack-Cube-SO101-IK-Abs-v0`) CPU physics gave a gripper too weak to hold a cube,
+while Kit XR on the GPU gripped well. Overriding the solver type did not change it; `--device cuda:0` did, and the
+grip became good, but the frame rate dropped a lot (not measured). Only the SO-101 task was tested; the G1 command
+above uses `cuda:0` for the same reason but has not been run.
 
 **G1 tasks on Kit XR instead.** Kit XR is the path verified for the SO-101 task here, and it gives you the Isaac Sim
 window. Isaac Lab's documentation shows the walking task (`IsaacContrib-PickPlace-Locomanipulation-G1-Abs`) with
